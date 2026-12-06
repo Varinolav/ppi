@@ -173,8 +173,7 @@
   function deadlines(role) {
     var d = [
       { id: 'd1', day: 15, title: 'Лабораторная №2: пользовательские сценарии', chat: 'pui-11', time: '23:59', changed: { from: '12 ноября, 23:59', by: T.balk.name, on: '4 ноября' }, ann: 'a2' },
-      { id: 'd2', day: 18, title: 'Лабораторная №3: информационная архитектура', chat: 'pui-11', time: '23:59' },
-      { id: 'd5', day: 27, title: 'Первый прототип (ЛР №4)', chat: 'pui-11', time: '23:59' }
+      { id: 'd2', day: 18, title: 'Лабораторная №3: информационная архитектура', chat: 'pui-11', time: '23:59' }
     ];
     if (role === 'student') {
       d.push({ id: 'd3', day: 20, title: 'Практическая работа №4', chat: 'web-21', time: '18:00' });
@@ -189,10 +188,10 @@
   /* Разовые события: консультации, переносы и отмены занятий. m — месяц (0 = январь). */
   function events(role) {
     var e = [
-      { id: 'e1', kind: 'consult', m: 10, day: 13, time: '16:00', end: '17:30', title: 'Консультация по проектам', chat: 'pui-l1', room: '2337', ann: 'la1' },
-      { id: 'e2', kind: 'moved', m: 10, day: 12, time: '12:00', end: '13:30', from: '10:00', title: 'Практика (перенос на 12:00)', chat: 'pui-11', room: '1404', ann: 'a3' }
+      { id: 'e1', kind: 'consult', m: 10, day: 13, time: '16:00', end: '17:30', title: 'Консультация по проектам', chat: 'pui-l1', room: '2337', ann: 'la1' }
     ];
     if (role === 'student') {
+      e.push({ id: 'e2', kind: 'moved', m: 10, day: 12, time: '12:00', end: '13:30', from: '10:00', title: 'Практика (перенос на 12:00)', chat: 'pui-11', room: '1404', ann: 'a3' });
       e.push({ id: 'e3', kind: 'consult', m: 10, day: 12, time: '17:00', end: '18:00', title: 'Консультация перед контрольной', chat: 'sec-12', room: '2215', ann: 'sec-12-a1' });
       e.push({ id: 'e4', kind: 'cancel', m: 10, day: 9, time: '08:20', title: 'Практика отменена', chat: 'arch-11', ann: 'arch-11-a1' });
     }
