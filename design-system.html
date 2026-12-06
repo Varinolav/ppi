@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дизайн-система ITMO Connect</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/ds.css">
+<script src="assets/icons.js"></script>
+<style>
+  body { background: #fff; }
+  .ds { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
+  .spec { display: block; overflow-x: auto; }
+  .spec thead, .spec tbody { display: table; width: 100%; }
+  .ds-side { position: sticky; top: 0; height: 100vh; overflow: auto; border-right: 1px solid var(--c-border); padding: 20px 16px; }
+  .wordmark { display: flex; align-items: baseline; gap: 6px; font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -.01em; padding: 0 8px 20px; color: var(--c-text); text-decoration: none !important; }
+  .wordmark i { width: 10px; height: 10px; border-radius: 2px; background: var(--c-pink); transform: rotate(45deg) translateY(-2px); display: inline-block; }
+  .wordmark span { color: var(--c-blue); font-weight: 600; }
+  .ds-side .nav-link { font-size: var(--fs-base); min-height: 36px; }
+  .ds-main { padding: 32px 48px 96px; max-width: 1120px; }
+  .ds-head { padding-bottom: 32px; border-bottom: 1px solid var(--c-border); margin-bottom: 8px; }
+  .ds-head p { max-width: 68ch; margin-top: 12px; color: var(--c-text-2); font-size: var(--fs-lg); line-height: 26px; }
+  section { padding: 40px 0 8px; scroll-margin-top: 16px; }
+  section > h2 { margin-bottom: 8px; }
+  section > .lead { color: var(--c-text-2); max-width: 70ch; margin-bottom: 24px; }
+  h3.sub { font-size: var(--fs-lg); font-weight: 600; margin: 28px 0 12px; }
+  .grid { display: grid; gap: 16px; }
+  .g-swatch { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .sw { border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; background: #fff; }
+  .sw-c { height: 72px; }
+  .sw-m { padding: 10px 12px; font-size: var(--fs-sm); line-height: 18px; }
+  .sw-m b { display: block; font-size: var(--fs-base); }
+  .sw-m code { color: var(--c-text-3); }
+  code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; }
+  .spec { width: 100%; border-collapse: collapse; font-size: var(--fs-base); }
+  .spec th { text-align: left; font-size: var(--fs-sm); color: var(--c-text-3); font-weight: 600; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--c-border); }
+  .spec td { padding: 14px 12px 14px 0; border-bottom: 1px solid var(--c-border); vertical-align: middle; }
+  .demo { min-width: 0; border: 1px solid var(--c-border); border-radius: var(--r-md); padding: 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #fff; }
+  .demo.col { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+  .demo-bg { background: var(--c-surface); }
+  .rule { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+  .rule > div { border-radius: var(--r-md); padding: 14px 16px; font-size: var(--fs-base); }
+  .do { background: var(--c-green-l); } .dont { background: var(--c-red-l); }
+  .do b { color: #178a0e; } .dont b { color: var(--c-red); }
+  .space-row { display: flex; align-items: center; gap: 16px; padding: 6px 0; }
+  .space-bar { height: 12px; background: var(--c-blue-24); border-radius: 2px; }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .icons div { border: 1px solid var(--c-border); border-radius: var(--r-md); padding: 14px 8px 10px; text-align: center; font-size: 11px; color: var(--c-text-3); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .icons .ico { width: 24px; height: 24px; color: var(--c-text); }
+  .principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .principles .card { padding: 20px; }
+  .principles h4 { font-size: var(--fs-lg); margin-bottom: 6px; }
+  .principles p { color: var(--c-text-2); }
+  .msg { display: flex; gap: 12px; max-width: 560px; }
+  .msg-body { background: var(--c-surface); border-radius: 4px var(--r-md) var(--r-md) var(--r-md); padding: 10px 14px; }
+  .msg.is-teacher .msg-body { background: var(--c-blue-8); }
+  .msg-meta { font-size: var(--fs-sm); color: var(--c-text-3); margin-bottom: 2px; }
+  .msg-meta b { color: var(--c-text); font-size: var(--fs-base); margin-right: 6px; }
+  .demo-modal { position: relative; background: var(--c-overlay); border-radius: var(--r-md); padding: 32px; display: flex; justify-content: center; }
+  .demo-modal .modal { animation: none; }
+  .demo-toast .toast { animation: none; }
+  @media (max-width: 900px) {
+    .ds { grid-template-columns: 1fr; }
+    .ds-side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--c-border); }
+    .ds-side nav { display: flex; flex-wrap: wrap; gap: 4px; }
+    .ds-side .nav-link { width: auto; }
+    .ds-main { padding: 24px 16px 64px; }
+    .rule { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="ds">
+  <aside class="ds-side">
+    <a class="wordmark" href="#top"><i></i>ITMO <span>Connect</span></a>
+    <nav aria-label="Разделы дизайн-системы" id="toc"></nav>
+  </aside>
+
+  <main class="ds-main" id="top">
+    <header class="ds-head">
+      <p class="t-sm t-3">Версия 1.0 · декабрь 2026 · основа: my.itmo.ru</p>
+      <h1 class="h1" style="margin-top:6px">Дизайн-система ITMO Connect</h1>
+      <p>Учебные чаты живут внутри экосистемы ИТМО, поэтому интерфейс говорит на языке личного кабинета my.itmo: тот же шрифт Open Sans, фирменный синий для действий и выбранного состояния, спокойные серые для текста и тонкие границы вместо теней. Токены сняты напрямую со стилей my.itmo.ru, а компоненты дополнены тем, чего в кабинете нет: сообщениями, темами обсуждений, материалами и дедлайнами.</p>
+      <p style="margin-top:16px"><a class="btn btn-primary" href="index.html">Открыть прототип</a></p>
+    </header>
+
+    <section id="principles">
+      <h2 class="h2">Принципы</h2>
+      <p class="lead">Четыре правила, по которым принимались решения в прототипе. Если компонент спорит с правилом, правило побеждает.</p>
+      <div class="principles">
+        <div class="card"><h4>Как в my.itmo</h4><p>Студент не должен переучиваться. Сайдбар, вкладки, кнопки и поиск ведут себя так же, как в личном кабинете.</p></div>
+        <div class="card"><h4>Синий значит «можно нажать»</h4><p>Фирменный #1846C7 только для действий, ссылок и выбранного пункта. Текст и заголовки — оттенки серого.</p></div>
+        <div class="card"><h4>Розовый — только срочное</h4><p>#EE215B показывает непрочитанное, близкий дедлайн и ошибки. Не декор и не вторая кнопка.</p></div>
+        <div class="card"><h4>Источник рядом с фактом</h4><p>У дедлайна, файла и ответа всегда есть ссылка на исходное сообщение и автора — это главный сценарий продукта.</p></div>
+      </div>
+    </section>
+
+    <section id="color">
+      <h2 class="h2">Цвет</h2>
+      <p class="lead">Значения совпадают с CSS-переменными my.itmo.ru (<code>--primary-blue</code>, <code>--primary-pink</code>, <code>--secondary-*</code>). Прозрачные шкалы 24% и 8% используются для фонов выбранного состояния и бейджей.</p>
+      <h3 class="sub">Бренд</h3>
+      <div class="grid g-swatch" id="sw-brand"></div>
+      <h3 class="sub">Нейтральные</h3>
+      <div class="grid g-swatch" id="sw-neutral"></div>
+      <h3 class="sub">Статусы и типы</h3>
+      <p class="t-2" style="margin-bottom:12px">Пары «насыщенный + светлый». Насыщенный — для иконки или левой границы, светлый — для подложки. Как в расписании my.itmo, цвет кодирует тип: лекция, практика, лабораторная.</p>
+      <div class="grid g-swatch" id="sw-status"></div>
+      <div class="rule">
+        <div class="do"><b>Так.</b> Синий текст на белом (контраст 8,3:1) и белый на синем для главной кнопки.</div>
+        <div class="dont"><b>Не так.</b> Серый #ADADAD для значимого текста: контраст 2,3:1, только плейсхолдеры и disabled.</div>
+      </div>
+    </section>
+
+    <section id="type">
+      <h2 class="h2">Типографика</h2>
+      <p class="lead">Open Sans для всего интерфейса. В my.itmo заголовки набраны Muller; он лицензионный, поэтому стоит первым в стеке и подменяется Open Sans Bold, если не установлен. Базовый размер 14 px, как в кабинете.</p>
+      <table class="spec">
+        <thead><tr><th style="width:42%">Образец</th><th>Токен</th><th>Размер / интерлиньяж</th><th>Начертание</th><th>Где</th></tr></thead>
+        <tbody>
+          <tr><td><span class="h1">Учебные чаты</span></td><td><code>.h1</code></td><td>30 / 40</td><td>700</td><td>Заголовок раздела</td></tr>
+          <tr><td><span class="h2">Обсуждения</span></td><td><code>.h2</code></td><td>24 / 32</td><td>700</td><td>Заголовок чата</td></tr>
+          <tr><td><span class="h3">Лабораторная №2</span></td><td><code>.h3</code></td><td>22 / 30</td><td>600</td><td>Тема, материал</td></tr>
+          <tr><td><span class="h4">Ближайшие сроки</span></td><td><code>.h4</code></td><td>18 / 26</td><td>600</td><td>Блок на странице</td></tr>
+          <tr><td><span class="t-lg">Пункт меню и крупный текст</span></td><td><code>.t-lg</code></td><td>16 / 24</td><td>400 · 600</td><td>Сайдбар, лид</td></tr>
+          <tr><td>Основной текст сообщения</td><td><code>body</code></td><td>14 / 21</td><td>400</td><td>Всё остальное</td></tr>
+          <tr><td><span class="t-sm t-3">Андрей Балканский · 5 ноября, 14:20</span></td><td><code>.t-sm</code></td><td>12 / 18</td><td>400 · 600</td><td>Мета, подписи</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="space">
+      <h2 class="h2">Отступы, радиусы, тени</h2>
+      <p class="lead">Шаг 4 px. Внутри карточки 16–20 px, между карточками 12 px, между блоками страницы 24–32 px.</p>
+      <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px" id="space-grid">
+        <div id="spaces"></div>
+        <div>
+          <table class="spec">
+            <thead><tr><th>Радиус</th><th>Токен</th><th>Где</th></tr></thead>
+            <tbody>
+              <tr><td><div style="width:40px;height:28px;border:1.5px solid var(--c-blue);border-radius:4px"></div></td><td><code>--r-xs 4</code></td><td>Маленькие кнопки, бейджи</td></tr>
+              <tr><td><div style="width:40px;height:28px;border:1.5px solid var(--c-blue);border-radius:6px"></div></td><td><code>--r-sm 6</code></td><td>Кнопки, поля</td></tr>
+              <tr><td><div style="width:40px;height:28px;border:1.5px solid var(--c-blue);border-radius:8px"></div></td><td><code>--r-md 8</code></td><td>Карточки, меню</td></tr>
+              <tr><td><div style="width:40px;height:28px;border:1.5px solid var(--c-blue);border-radius:12px"></div></td><td><code>--r-lg 12</code></td><td>Модальные окна</td></tr>
+            </tbody>
+          </table>
+          <table class="spec" style="margin-top:20px">
+            <thead><tr><th>Тень</th><th>Токен</th><th>Где</th></tr></thead>
+            <tbody>
+              <tr><td><div style="width:56px;height:32px;border-radius:8px;border:1px solid var(--c-border);box-shadow:var(--sh-card)"></div></td><td><code>--sh-card</code></td><td>Карточка в покое</td></tr>
+              <tr><td><div style="width:56px;height:32px;border-radius:8px;box-shadow:var(--sh-medium)"></div></td><td><code>--sh-medium</code></td><td>Наведение на карточку</td></tr>
+              <tr><td><div style="width:56px;height:32px;border-radius:8px;box-shadow:var(--sh-hard)"></div></td><td><code>--sh-hard</code></td><td>Тост, выпадающее меню</td></tr>
+              <tr><td><div style="width:56px;height:32px;border-radius:8px;box-shadow:var(--sh-soft)"></div></td><td><code>--sh-soft</code></td><td>Модальное окно</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="icons">
+      <h2 class="h2">Иконки</h2>
+      <p class="lead">Линейные, 24×24, обводка 1,5 px, скруглённые концы — как в сайдбаре my.itmo. В интерфейсе 20 px, в мете 16 px. Цвет наследуется от текста.</p>
+      <div class="icons" id="icon-grid"></div>
+    </section>
+
+    <section id="buttons">
+      <h2 class="h2">Кнопки</h2>
+      <p class="lead">Одна главная кнопка на экран. Подпись называет результат: «Опубликовать вопрос», а не «Отправить». Тост после действия повторяет тот же глагол: «Вопрос опубликован».</p>
+      <div class="demo">
+        <button class="btn btn-primary">Опубликовать вопрос</button>
+        <button class="btn btn-secondary"><span data-i="plus"></span>Добавить материал</button>
+        <button class="btn btn-outline">Исходное сообщение</button>
+        <button class="btn btn-ghost">Отмена</button>
+        <button class="btn btn-danger">Удалить тему</button>
+        <button class="btn btn-primary" disabled>Опубликовать</button>
+      </div>
+      <h3 class="sub">Маленькие, иконочные, переключатель</h3>
+      <div class="demo">
+        <button class="btn btn-primary btn-sm">Найти</button>
+        <button class="btn btn-outline btn-sm">Сегодня</button>
+        <button class="btn btn-ghost btn-icon" aria-label="Поиск"><span data-i="search"></span></button>
+        <button class="btn btn-secondary btn-icon" aria-label="Отправить"><span data-i="send"></span></button>
+        <div class="segmented" role="group" aria-label="Вид календаря"><button aria-pressed="true">Список</button><button aria-pressed="false">Месяц</button></div>
+        <button class="link-action">Открыть материалы <span data-i="right" data-c="ico-sm"></span></button>
+      </div>
+      <table class="spec" style="margin-top:16px">
+        <thead><tr><th>Вариант</th><th>Высота</th><th>Отступы</th><th>Радиус</th><th>Когда</th></tr></thead>
+        <tbody>
+          <tr><td>Primary</td><td>38</td><td>8 / 16</td><td>6</td><td>Главное действие экрана</td></tr>
+          <tr><td>Secondary</td><td>38</td><td>8 / 16</td><td>6</td><td>Создание сущности рядом со списком</td></tr>
+          <tr><td>Outline</td><td>38</td><td>8 / 16</td><td>6</td><td>Переход к связанному объекту</td></tr>
+          <tr><td>Ghost</td><td>38</td><td>8 / 16</td><td>6</td><td>Отмена, второстепенное</td></tr>
+          <tr><td>Small</td><td>32</td><td>5 / 12</td><td>4</td><td>Внутри панелей и тулбаров</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="forms">
+      <h2 class="h2">Поля ввода</h2>
+      <p class="lead">Серая подложка #F7F7F7 и тонкая граница, как поиск в «Заявках». В фокусе поле белеет и получает синюю обводку. Ошибка всегда объясняет, что исправить.</p>
+      <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px" id="forms-grid">
+        <div class="demo col">
+          <div class="field"><label class="field-label" for="d1">Тема</label><input class="input" id="d1" value="Лабораторная №2: сценарии"></div>
+          <div class="field"><label class="field-label" for="d2">Вопрос</label><textarea class="textarea" id="d2" placeholder="Опишите, что непонятно"></textarea><span class="field-hint">Вопрос увидят студенты и преподаватель этого чата.</span></div>
+        </div>
+        <div class="demo col">
+          <div class="field is-invalid"><label class="field-label" for="d3">Заголовок</label><input class="input" id="d3" value=""><span class="field-error"><span data-i="alert" data-c="ico-sm"></span>Добавьте заголовок, чтобы объявление нашли в списке</span></div>
+          <div class="field"><label class="field-label" for="d4">Адресаты</label><input class="input" id="d4" readonly value="Практический поток 1.1 · 28 участников"></div>
+        </div>
+      </div>
+      <h3 class="sub">Поиск</h3>
+      <div class="demo col">
+        <form class="searchbar" onsubmit="return false"><div class="input-wrap"><span data-i="search"></span><input class="input" placeholder="Поиск сообщений и материалов по дисциплине" aria-label="Поиск"></div><button class="btn btn-primary">Найти</button></form>
+      </div>
+    </section>
+
+    <section id="nav">
+      <h2 class="h2">Навигация</h2>
+      <p class="lead">Слева — сайдбар в духе my.itmo с предметами и потоками. Сверху над содержимым — вкладки чата. Выбранный пункт: синий текст, полужирный, светло-синяя подложка.</p>
+      <div class="grid" style="grid-template-columns:280px minmax(0,1fr);gap:24px" id="nav-grid">
+        <div class="demo col" style="padding:12px">
+          <a class="nav-link" href="#nav"><span data-i="chat"></span>Учебные чаты</a>
+          <a class="nav-link" aria-current="page" href="#nav"><span data-i="calendar"></span>Дедлайны</a>
+          <a class="nav-link" href="#nav"><span data-i="archive"></span>Архив</a>
+        </div>
+        <div class="demo col">
+          <div class="tabs" role="tablist">
+            <a class="tab" role="tab" aria-selected="true" href="#nav">Объявления</a>
+            <a class="tab" role="tab" aria-selected="false" href="#nav">Обсуждения <span class="counter">2</span></a>
+            <a class="tab" role="tab" aria-selected="false" href="#nav">Материалы</a>
+            <a class="tab" role="tab" aria-selected="false" href="#nav">Участники</a>
+            <a class="tab" role="tab" aria-selected="false" href="#nav">Чат</a>
+          </div>
+          <div class="pager"><button aria-current="page">1</button><button>2</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" aria-pressed="true">Все</button><button class="chip" aria-pressed="false">Файлы</button><button class="chip" aria-pressed="false">Сообщения</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="cards">
+      <h2 class="h2">Карточки контента</h2>
+      <p class="lead">Белая карточка, граница #E7E7E7, радиус 8. Кликабельная карточка при наведении получает тень и синеватую границу. Мета всегда в одной строке: автор, дата, тип и размер.</p>
+      <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)" id="cards-grid">
+        <a class="card card-pad card-link" href="#cards" style="display:flex;gap:14px;align-items:center">
+          <span class="avatar avatar-lg" style="background:var(--c-blue-8);color:var(--c-blue)">ПИ</span>
+          <span style="flex:1;min-width:0"><b class="t-lg" style="display:block">Проектирование пользовательских интерфейсов</b><span class="t-sm t-3">Практика 1.1 · А. А. Балканский</span></span>
+          <span class="counter">3</span>
+        </a>
+        <div class="card card-pad accent-left" style="--accent:var(--c-pink)">
+          <div class="t-sm t-3">Андрей Балканский · 4 ноября 2026, 11:10</div>
+          <div class="h4" style="margin:4px 0">Срок сдачи лабораторной №2</div>
+          <p class="t-2">Отчёт нужно сдать до 15 ноября, 23:59.</p>
+          <button class="link-action" style="margin-top:8px">Посмотреть дедлайн <span data-i="right" data-c="ico-sm"></span></button>
+        </div>
+        <div class="card card-pad" style="display:flex;gap:14px;align-items:center">
+          <span class="filetype filetype-pdf">PDF</span>
+          <span style="flex:1;min-width:0"><b style="display:block">ЛР №2 — пользовательские сценарии.pdf</b><span class="t-sm t-3">Андрей Балканский · 5 ноября · 284 КБ</span></span>
+          <button class="btn btn-ghost btn-icon" aria-label="Скачать"><span data-i="download"></span></button>
+        </div>
+        <div class="card card-pad" style="display:flex;gap:14px;align-items:center">
+          <div class="datebox is-urgent"><b>15</b><span>НОЯ</span></div>
+          <span style="flex:1"><b style="display:block">Лабораторная №2: пользовательские сценарии</b><span class="t-sm t-3">до 23:59 · </span><span class="badge badge-orange">Срок изменён</span></span>
+        </div>
+      </div>
+      <h3 class="sub">Бейджи и счётчики</h3>
+      <div class="demo">
+        <span class="badge badge-blue">Практика</span>
+        <span class="badge badge-purple">Лекции</span>
+        <span class="badge badge-green"><span data-i="check" data-c="ico-sm"></span>Ответ преподавателя</span>
+        <span class="badge badge-yellow">Ожидает ответа</span>
+        <span class="badge badge-orange">Срок изменён</span>
+        <span class="badge badge-pink">Через 2 дня</span>
+        <span class="badge badge-gray"><span data-i="lock" data-c="ico-sm"></span>Только чтение</span>
+        <span class="counter">3</span>
+        <span class="filetype filetype-pdf">PDF</span><span class="filetype filetype-link"><span data-i="link"></span></span><span class="filetype filetype-video"><span data-i="play"></span></span>
+      </div>
+    </section>
+
+    <section id="messages">
+      <h2 class="h2">Сообщения</h2>
+      <p class="lead">Ответ преподавателя выделен светло-синей подложкой и синим аватаром — его видно в длинной теме. Студент и преподаватель различаются ролью в мете, а не только цветом.</p>
+      <div class="demo col" style="gap:20px">
+        <div class="msg"><span class="avatar avatar-me">НЛ</span><div><div class="msg-meta"><b>Никита Лежнев</b>Студент · 8 ноября, 10:40</div><div class="msg-body">В сценарии нужно описывать кнопки или только обмен информацией?</div></div></div>
+        <div class="msg is-teacher"><span class="avatar avatar-teacher">АБ</span><div><div class="msg-meta"><b>Андрей Балканский</b>Преподаватель · 8 ноября, 11:05</div><div class="msg-body">Описывайте обмен информацией без элементов интерфейса. Названия кнопок и расположение элементов покажете в прототипе.</div></div></div>
+      </div>
+    </section>
+
+    <section id="feedback">
+      <h2 class="h2">Обратная связь</h2>
+      <p class="lead">После публикации — тост на 5 секунд со ссылкой на результат. Подтверждение нужно только там, где действие видят все участники: объявление для 28 человек.</p>
+      <div class="demo col">
+        <div class="alert alert-info"><span data-i="info"></span><div>Вопрос увидят студенты и преподаватель этого чата.</div></div>
+        <div class="alert alert-success"><span data-i="checkCircle"></span><div>Материал опубликован и доступен 28 участникам.</div></div>
+        <div class="alert alert-warning"><span data-i="alert"></span><div>Срок перенесён преподавателем 4 ноября. Ранее: 12 ноября, 23:59.</div></div>
+      </div>
+      <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:16px" id="fb-grid">
+        <div class="demo demo-toast" style="justify-content:center;background:var(--c-surface)"><div class="toast"><span data-i="checkCircle"></span><span style="flex:1">Вопрос опубликован</span><button class="link-action">Открыть</button></div></div>
+        <div class="demo-modal"><div class="modal" style="max-width:360px"><h3 class="h4">Опубликовать объявление?</h3><p class="t-2" style="margin-top:8px">Его получат 28 участников потока 1.1.</p><div class="modal-actions"><button class="btn btn-ghost">Редактировать</button><button class="btn btn-primary">Опубликовать</button></div></div></div>
+      </div>
+      <h3 class="sub">Пустое состояние</h3>
+      <div class="demo" style="justify-content:center"><div class="empty"><div class="empty-art"><span data-i="discuss"></span></div><b class="t-lg" style="color:var(--c-text)">Обсуждений пока нет</b><span>Задайте первый вопрос — преподаватель ответит в этой же теме.</span><button class="btn btn-primary">Задать вопрос</button></div></div>
+    </section>
+
+    <section id="layout">
+      <h2 class="h2">Каркас экрана</h2>
+      <p class="lead">Три зоны, как в my.itmo: сайдбар 256 px с разделами и предметами, шапка 64 px с заголовком и профилем, контент с полями 24–32 px. На ширине меньше 960 px сайдбар уходит в выдвижное меню.</p>
+      <svg viewBox="0 0 720 300" style="width:100%;max-width:720px;border:1px solid var(--c-border);border-radius:8px" role="img" aria-label="Схема каркаса: сайдбар слева, шапка сверху, контент с вкладками">
+        <rect x="0" y="0" width="720" height="300" fill="#fff"/>
+        <rect x="0" y="0" width="160" height="300" fill="#f7f7f7"/>
+        <line x1="160" y1="0" x2="160" y2="300" stroke="#e7e7e7"/>
+        <rect x="16" y="18" width="96" height="14" rx="3" fill="#333"/>
+        <rect x="12" y="52" width="136" height="22" rx="5" fill="#edf0fb"/><rect x="22" y="59" width="70" height="8" rx="2" fill="#1846c7"/>
+        <rect x="22" y="88" width="80" height="8" rx="2" fill="#adadad"/><rect x="22" y="110" width="60" height="8" rx="2" fill="#adadad"/>
+        <rect x="22" y="146" width="40" height="6" rx="2" fill="#d4d4d4"/>
+        <rect x="22" y="164" width="110" height="8" rx="2" fill="#adadad"/><rect x="22" y="184" width="96" height="8" rx="2" fill="#adadad"/><rect x="22" y="204" width="104" height="8" rx="2" fill="#adadad"/>
+        <line x1="160" y1="52" x2="720" y2="52" stroke="#e7e7e7"/>
+        <rect x="184" y="20" width="150" height="14" rx="3" fill="#333"/>
+        <circle cx="690" cy="26" r="11" fill="#edf0fb" stroke="#1846c7"/>
+        <rect x="184" y="72" width="80" height="8" rx="2" fill="#1846c7"/><rect x="184" y="84" width="80" height="2" fill="#1846c7"/>
+        <rect x="280" y="72" width="70" height="8" rx="2" fill="#adadad"/><rect x="366" y="72" width="64" height="8" rx="2" fill="#adadad"/>
+        <line x1="184" y1="86" x2="696" y2="86" stroke="#e7e7e7"/>
+        <rect x="184" y="104" width="512" height="56" rx="6" fill="#fff" stroke="#e7e7e7"/>
+        <rect x="184" y="172" width="512" height="56" rx="6" fill="#fff" stroke="#e7e7e7"/>
+        <rect x="184" y="240" width="512" height="44" rx="6" fill="#fff" stroke="#e7e7e7"/>
+        <text x="80" y="290" font-size="11" text-anchor="middle" fill="#858585" font-family="Open Sans">сайдбар · 256</text>
+        <text x="440" y="44" font-size="11" text-anchor="middle" fill="#858585" font-family="Open Sans">шапка · 64</text>
+      </svg>
+    </section>
+  </main>
+</div>
+<script>
+  document.querySelectorAll('[data-i]').forEach(function (el) { el.outerHTML = ico(el.dataset.i, el.dataset.c); });
+  var sw = function (id, list) {
+    document.getElementById(id).innerHTML = list.map(function (c) {
+      return '<div class="sw"><div class="sw-c" style="background:' + c[1] + (c[1] === '#ffffff' ? ';border-bottom:1px solid var(--c-border)' : '') + '"></div><div class="sw-m"><b>' + c[0] + '</b>' + c[1].toUpperCase() + '<br><code>' + c[2] + '</code></div></div>';
+    }).join('');
+  };
+  sw('sw-brand', [['Синий ИТМО', '#1846c7', '--c-blue'], ['Синий 24%', '#c8d3f2', '--c-blue-24'], ['Синий 8%', '#edf0fb', '--c-blue-8'], ['Розовый ИТМО', '#ee215b', '--c-pink'], ['Розовый 24%', '#fbcad8', '--c-pink-24'], ['Розовый 8%', '#feedf2', '--c-pink-8']]);
+  sw('sw-neutral', [['Текст', '#333333', '--c-text'], ['Текст 2', '#5c5c5c', '--c-text-2'], ['Подпись', '#858585', '--c-text-3'], ['Плейсхолдер', '#adadad', '--c-text-4'], ['Граница', '#e7e7e7', '--c-border'], ['Подложка', '#f7f7f7', '--c-surface'], ['Фон', '#ffffff', '--c-bg']]);
+  sw('sw-status', [['Лекция', '#a50aff', '--c-purple'], ['Практика', '#0091ff', '--c-sky'], ['Готово', '#22b217', '--c-green'], ['Изменено', '#fa6400', '--c-orange'], ['Ожидание', '#f7b500', '--c-yellow'], ['Ошибка', '#e02e2e', '--c-red']]);
+  document.getElementById('spaces').innerHTML = [4, 8, 12, 16, 20, 24, 32, 40, 48].map(function (v, i) {
+    return '<div class="space-row"><code style="width:64px">' + v + ' px</code><div class="space-bar" style="width:' + v * 3 + 'px"></div></div>';
+  }).join('');
+  document.getElementById('icon-grid').innerHTML = Object.keys(ICONS).map(function (k) { return '<div>' + ico(k) + k + '</div>'; }).join('');
+  var toc = [['principles', 'Принципы'], ['color', 'Цвет'], ['type', 'Типографика'], ['space', 'Отступы и тени'], ['icons', 'Иконки'], ['buttons', 'Кнопки'], ['forms', 'Поля ввода'], ['nav', 'Навигация'], ['cards', 'Карточки'], ['messages', 'Сообщения'], ['feedback', 'Обратная связь'], ['layout', 'Каркас']];
+  var nav = document.getElementById('toc');
+  nav.innerHTML = toc.map(function (t) { return '<a class="nav-link" href="#' + t[0] + '">' + t[1] + '</a>'; }).join('');
+  var links = nav.querySelectorAll('a');
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) links.forEach(function (l) { l.toggleAttribute('aria-current', l.getAttribute('href') === '#' + e.target.id); if (l.hasAttribute('aria-current')) l.setAttribute('aria-current', 'page'); }); });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  document.querySelectorAll('section').forEach(function (s) { io.observe(s); });
+  var mq = window.matchMedia('(max-width: 720px)');
+  function stack() { ['space-grid', 'forms-grid', 'nav-grid', 'cards-grid', 'fb-grid'].forEach(function (id) { var g = document.getElementById(id); if (!g.dataset.cols) g.dataset.cols = g.style.gridTemplateColumns; g.style.gridTemplateColumns = mq.matches ? '1fr' : g.dataset.cols; }); }
+  stack(); mq.addEventListener('change', stack);
+</script>
+</body>
+</html>

@@ -1,0 +1,688 @@
+/* ITMO Connect — кликабельный прототип. Хеш-роутинг, состояние в localStorage. */
+(function () {
+  'use strict';
+  var KEY = 'itmo-connect-proto-v2';
+  var view = document.getElementById('view');
+  var S; // состояние
+
+  /* ---------- Состояние ---------- */
+  function fresh() { return { role: 'student', worlds: { student: seedWorld('student'), teacher: seedWorld('teacher') }, test: { student: {}, teacher: {} } }; }
+  function load() {
+    try { var raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch (e) { /* приватный режим */ }
+    return fresh();
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+  S = load();
+  var role = function () { return S.role; };
+  var W = function () { return S.worlds[S.role]; };
+  var isT = function () { return S.role === 'teacher'; };
+  function chatById(id) { return W().chats[id]; }
+  function nid(p) { W().seq += 1; return p + W().seq; }
+  function now() { var d = new Date(); return '8 ноября, ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function nowFull() { return now().replace('8 ноября,', '8 ноября 2026,'); }
+
+  /* ---------- Утилиты ---------- */
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function nl(s) { return esc(s).replace(/\n/g, '<br>'); }
+  function plural(n, a, b, c) { var m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c); }
+  function go(h) { if (location.hash === h) render(); else location.hash = h; }
+  function avatar(name, r, cls) {
+    var me = name === W().me.name;
+    return '<span class="avatar ' + (r === 'teacher' ? 'avatar-teacher ' : me ? 'avatar-me ' : '') + (cls || '') + '" aria-hidden="true">' + esc(initials(name)) + '</span>';
+  }
+  function fileIcon(m) {
+    if (m.type === 'pdf') return '<span class="filetype filetype-pdf" aria-hidden="true">PDF</span>';
+    if (m.type === 'video') return '<span class="filetype filetype-video" aria-hidden="true">' + ico('play') + '</span>';
+    return '<span class="filetype filetype-link" aria-hidden="true">' + ico('link') + '</span>';
+  }
+  function typeLabel(m) { return m.type === 'pdf' ? 'PDF' : m.type === 'video' ? 'Видео' : 'Ссылка'; }
+  function empty(icon, title, text, action) {
+    return '<div class="empty"><div class="empty-art">' + ico(icon) + '</div><b class="t-lg" style="color:var(--c-text)">' + title + '</b><span style="max-width:44ch">' + text + '</span>' + (action || '') + '</div>';
+  }
+  function chatTitle(c) { return c.subject + ' · ' + c.stream; }
+  function chatBase(c) { return (c.readonly ? '#/archive/' : '#/c/') + c.id; }
+
+  /* ---------- Тосты и модалки ---------- */
+  var toastRegion = document.getElementById('toasts');
+  function toast(text, href, label) {
+    var el = document.createElement('div');
+    el.className = 'toast'; el.setAttribute('role', 'status');
+    el.innerHTML = ico('checkCircle') + '<span style="flex:1">' + esc(text) + '</span>' + (href ? '<a class="link-action" href="' + href + '">' + esc(label || 'Открыть') + '</a>' : '') +
+      '<button class="btn btn-ghost btn-sm btn-icon" style="color:#fff;min-height:28px;width:28px" aria-label="Закрыть уведомление">' + ico('close', 'ico-sm') + '</button>';
+    toastRegion.appendChild(el);
+    var kill = function () { el.remove(); };
+    el.querySelector('button').onclick = kill;
+    el.querySelector('a') && el.querySelector('a').addEventListener('click', kill);
+    setTimeout(kill, 6000);
+  }
+  var lastFocus;
+  function modal(html, onConfirm) {
+    lastFocus = document.activeElement;
+    var bd = document.createElement('div');
+    bd.className = 'modal-backdrop';
+    bd.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mdl-t">' + html + '</div>';
+    document.body.appendChild(bd);
+    var close = function () { bd.remove(); document.removeEventListener('keydown', onKey); lastFocus && lastFocus.focus(); };
+    var onKey = function (e) {
+      if (e.key === 'Escape') close();
+      if (e.key === 'Tab') {
+        var f = bd.querySelectorAll('button, [href], input, textarea');
+        var a = f[0], b = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b.focus(); }
+        else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    bd.addEventListener('click', function (e) { if (e.target === bd) close(); });
+    bd.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = close; });
+    var ok = bd.querySelector('[data-ok]');
+    if (ok) { ok.onclick = function () { close(); onConfirm(); }; ok.focus(); }
+    return close;
+  }
+
+  /* ---------- Задания юзабилити-теста ---------- */
+  var TASKS = {
+    student: [
+      { id: 'ask', text: 'Задайте преподавателю вопрос по лабораторной №2 в чате практики «Проектирование пользовательских интерфейсов».' },
+      { id: 'source', text: 'Найдите через поиск файл задания ЛР №2 и откройте сообщение, в котором его опубликовали.' },
+      { id: 'deadline', text: 'Выясните, почему изменился срок сдачи лабораторной №2 и кто его изменил.' },
+      { id: 'archive', text: 'Откройте конспект «SQL: соединения таблиц» из прошлого семестра.' },
+      { id: 'lecturechat', text: 'Напишите сообщение в чат лекционного потока по «Проектированию пользовательских интерфейсов».' }
+    ],
+    teacher: [
+      { id: 'announce', text: 'Опубликуйте для потока 1.1 объявление о переносе практики в четверг на 12:00.' },
+      { id: 'material', text: 'Добавьте в материалы потока 1.1 файл «ЛР №4 — первый прототип.pdf».' },
+      { id: 'reply', text: 'Ответьте Никите Лежневу на вопрос по лабораторной №2.' },
+      { id: 'topic', text: 'Создайте в лекционном чате тему «Вопросы к следующей лекции».' },
+      { id: 'deadline', text: 'Проверьте, из какого сообщения взялся срок сдачи лабораторной №2.' }
+    ]
+  };
+  function track(id) {
+    var t = S.test[role()];
+    if (!t.started || t[id]) return;
+    t[id] = Math.round((Date.now() - t.started) / 1000);
+    save(); renderTest();
+    var task = TASKS[role()].find(function (x) { return x.id === id; });
+    if (task) setTimeout(function () { toast('Задание выполнено'); }, 400);
+  }
+  var testOpen = false;
+  function fmtSec(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function renderTest() {
+    var box = document.getElementById('testpanel');
+    var t = S.test[role()], list = TASKS[role()];
+    var done = list.filter(function (x) { return t[x.id] != null; }).length;
+    document.getElementById('test-count').textContent = t.started ? done + '/' + list.length : '';
+    if (!testOpen) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b class="t-lg" style="flex:1">Задания · ' + (isT() ? 'преподаватель' : 'студент') + '</b><button class="btn btn-ghost btn-sm btn-icon" data-act="test-close" aria-label="Свернуть задания">' + ico('close', 'ico-sm') + '</button></div>' +
+      (t.started ? '' : '<p class="t-2" style="margin-bottom:12px">Режим для удалённого юзабилити-тестирования. Нажмите «Начать», выполняйте задания по порядку — время каждого засчитается автоматически.</p>') +
+      '<ol class="tasklist">' + list.map(function (x) {
+        var ok = t[x.id] != null;
+        return '<li class="' + (ok ? 'is-done' : '') + '"><span class="tick">' + (ok ? ico('check', 'ico-sm') : '') + '</span><span>' + esc(x.text) + (ok ? '<span class="t-sm t-3" style="display:block">Выполнено за ' + fmtSec(t[x.id]) + '</span>' : '') + '</span></li>';
+      }).join('') + '</ol>' +
+      '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">' +
+      (t.started ? '<button class="btn btn-outline btn-sm" data-act="test-copy">Скопировать результаты</button><button class="btn btn-ghost btn-sm" data-act="test-reset">Начать заново</button>'
+        : '<button class="btn btn-primary btn-sm" data-act="test-start">Начать тест</button>') + '</div>';
+  }
+
+  /* ---------- Каркас: сайдбар и шапка ---------- */
+  function renderShell(r) {
+    var w = W();
+    document.getElementById('me-name').textContent = w.me.name;
+    document.getElementById('me-role').textContent = w.me.role;
+    document.getElementById('me-ava').textContent = w.me.ini;
+    document.getElementById('role-switch-label').textContent = isT() ? 'Войти как студент' : 'Войти как преподаватель';
+    var sec = r[0] || 'chats';
+    document.querySelectorAll('[data-nav]').forEach(function (a) {
+      var on = a.dataset.nav === (sec === 'c' ? 'chats' : sec);
+      on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+    });
+    var dl = w.deadlines.filter(function (d) { return d.day - 8 <= 3 && d.day >= 8; }).length;
+    document.getElementById('dl-count').innerHTML = dl ? '<span class="counter" style="background:var(--c-pink)" title="Сроки в ближайшие 3 дня">' + dl + '</span>' : '';
+    var active = sec === 'c' || sec === 'archive' ? r[1] : null;
+    var item = function (c) {
+      var on = c.id === active;
+      return '<a class="tree-link" href="#/c/' + c.id + '"' + (on ? ' aria-current="page"' : '') + '><span class="dot" style="background:' + c.color + '"></span><span class="tree-name">' + esc(c.subject) + '<small>' + esc(c.streamLabel) + '</small></span>' + (c.unread ? '<span class="counter" aria-label="' + c.unread + ' новых">' + c.unread + '</span>' : '') + '</a>';
+    };
+    document.getElementById('tree').innerHTML =
+      '<div class="tree-h">Практики</div>' + w.order.map(function (id) { return item(w.chats[id]); }).join('') +
+      '<div class="tree-h">Лекции</div>' + w.lectures.map(function (id) { return item(w.chats[id]); }).join('');
+    var a = document.querySelector('#tree [aria-current]');
+    if (a && a.scrollIntoViewIfNeeded) a.scrollIntoViewIfNeeded(false);
+  }
+
+  /* ---------- Роутер ---------- */
+  function parse() {
+    var h = location.hash.replace(/^#\/?/, '');
+    var q = {};
+    var parts = h.split('?');
+    if (parts[1]) parts[1].split('&').forEach(function (kv) { var p = kv.split('='); q[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || '').replace(/\+/g, ' ')); });
+    return { seg: parts[0].split('/').filter(Boolean), q: q };
+  }
+  function setTitle(t) { document.title = t + ' · ITMO Connect'; }
+
+  function render() {
+    var p = parse(), r = p.seg;
+    closeDrawer();
+    renderShell(r);
+    var html;
+    try {
+      if (!r.length || r[0] === 'chats') html = pageCatalog(p.q);
+      else if (r[0] === 'c' && chatById(r[1])) html = pageChat(chatById(r[1]), r.slice(2), p.q);
+      else if (r[0] === 'calendar') html = r[1] ? pageDeadline(r[1]) : pageCalendar(p.q);
+      else if (r[0] === 'archive') html = r[1] && chatById(r[1]) ? pageChat(chatById(r[1]), r.slice(2), p.q) : pageArchive();
+      else html = pageNotFound();
+    } catch (e) { console.error(e); html = pageNotFound(); }
+    view.innerHTML = html;
+    window.scrollTo(0, 0);
+    var h1 = view.querySelector('h1');
+    var auto = view.querySelector('[data-autofocus]');
+    if (auto) auto.focus({ preventScroll: true });
+    else if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); }
+    var stream = view.querySelector('.stream-end');
+    if (stream) stream.scrollIntoView({ block: 'end' });
+    save();
+  }
+
+  function pageNotFound() {
+    setTitle('Страница не найдена');
+    return '<div class="page">' + empty('search', 'Такой страницы нет', 'Возможно, чат перенесли в архив. Вернитесь к списку учебных чатов.', '<a class="btn btn-primary" href="#/chats">К учебным чатам</a>') + '</div>';
+  }
+
+  /* ---------- Каталог чатов ---------- */
+  function nextDeadline(c) { return W().deadlines.find(function (d) { return d.chat === c.id && d.day >= 8; }); }
+  function chatCard(c) {
+    var d = nextDeadline(c), last = c.announcements[0];
+    return '<a class="card card-link subj" href="#/c/' + c.id + '">' +
+      '<span class="subj-ava" style="background:' + c.color + '">' + esc(c.abbr) + '</span>' +
+      '<span class="subj-body"><span class="subj-name">' + esc(c.subject) + '</span>' +
+      '<span class="t-sm t-3">' + esc(c.streamLabel) + ' · ' + esc(c.teacher.short) + ' · ' + plural(c.members, 'участник', 'участника', 'участников') + '</span>' +
+      (last ? '<span class="subj-last"><b>' + esc(last.title) + '</b> — ' + esc(last.body.split('\n')[0]) + '</span>' : '') +
+      (d ? '<span class="badge ' + (d.day - 8 <= 3 ? 'badge-pink' : 'badge-gray') + '" style="margin-top:8px;align-self:flex-start">' + ico('clock', 'ico-sm') + 'Срок ' + d.day + ' ноября · ' + esc(d.title) + '</span>' : '') +
+      '</span>' + (c.unread ? '<span class="counter" aria-label="' + c.unread + ' новых">' + c.unread + '</span>' : '') + '</a>';
+  }
+  function pageCatalog(q) {
+    setTitle('Учебные чаты');
+    var w = W(), f = (q.f || '').toLowerCase();
+    var match = function (id) { var c = w.chats[id]; return !f || (c.subject + ' ' + c.teacher.name + ' ' + c.stream).toLowerCase().indexOf(f) >= 0; };
+    var prac = w.order.filter(match), lec = w.lectures.filter(match);
+    var unreadTotal = w.order.concat(w.lectures).reduce(function (s, id) { return s + w.chats[id].unread; }, 0);
+    return '<div class="page">' +
+      '<div class="page-head"><div><h1 class="h1">Учебные чаты</h1><p class="t-2" style="margin-top:4px">Осень 2026 · ' + plural(w.order.length, 'предмет', 'предмета', 'предметов') + (unreadTotal ? ' · <span style="color:var(--c-pink);font-weight:600">' + plural(unreadTotal, 'новое сообщение', 'новых сообщения', 'новых сообщений') + '</span>' : '') + '</p></div>' +
+      '<form class="searchbar" data-form="catalog-filter" role="search" style="width:min(100%,360px)"><div class="input-wrap">' + ico('search') + '<input class="input" name="f" value="' + esc(q.f || '') + '" placeholder="Найти предмет или преподавателя" aria-label="Найти предмет"></div><button class="btn btn-primary">Найти</button></form></div>' +
+      (f && !prac.length && !lec.length ? empty('search', 'Ничего не нашлось', 'По запросу «' + esc(q.f) + '» нет предметов. Проверьте написание или сбросьте фильтр.', '<a class="btn btn-outline" href="#/chats">Показать все чаты</a>') : '') +
+      (prac.length ? '<h2 class="h4 block-h">Практики <span class="t-3" style="font-weight:400">' + prac.length + '</span></h2><div class="subj-grid">' + prac.map(function (id) { return chatCard(w.chats[id]); }).join('') + '</div>' : '') +
+      (lec.length ? '<h2 class="h4 block-h">Лекционные чаты <span class="t-3" style="font-weight:400">' + lec.length + '</span></h2><div class="subj-grid">' + lec.map(function (id) { return chatCard(w.chats[id]); }).join('') + '</div>' : '') +
+      '</div>';
+  }
+
+  /* ---------- Чат: шапка и вкладки ---------- */
+  var TABS = [['announcements', 'Объявления', 'megaphone'], ['discussions', 'Обсуждения', 'discuss'], ['materials', 'Материалы', 'file'], ['members', 'Участники', 'users'], ['chat', 'Чат', 'chat']];
+  function chatHeader(c, tab) {
+    var base = chatBase(c);
+    var tabs = c.readonly ? TABS.filter(function (t) { return t[0] === 'materials' || t[0] === 'announcements'; }) : TABS;
+    var openTopics = c.topics.filter(function (t) { return t.isNew; }).length;
+    return '<div class="chat-head">' +
+      '<nav class="crumbs t-sm" aria-label="Навигационная цепочка"><a href="' + (c.readonly ? '#/archive' : '#/chats') + '">' + (c.readonly ? 'Архив' : 'Учебные чаты') + '</a>' + ico('right', 'ico-sm') + '<span>' + esc(c.subject) + '</span></nav>' +
+      '<div class="chat-head-row"><div style="min-width:0"><h1 class="h2">' + esc(chatTitle(c)) + '</h1>' +
+      '<p class="t-2" style="margin-top:2px">' + (c.kind === 'lecture' ? '<span class="badge badge-purple">Лекции</span> ' : '<span class="badge badge-blue">Практика</span> ') + (c.readonly ? 'Весна 2026' : 'Осень 2026') + ' · ' + esc(c.teacher.name) + ' · ' + plural(c.members, 'участник', 'участника', 'участников') + '</p></div>' +
+      (c.readonly ? '' : '<form class="searchbar chat-search" data-form="chat-search" data-chat="' + c.id + '" role="search"><div class="input-wrap">' + ico('search') + '<input class="input" name="q" placeholder="Поиск по сообщениям и материалам" aria-label="Поиск по чату"></div><button class="btn btn-primary">Найти</button></form>') +
+      '</div>' +
+      (c.readonly ? '<div class="alert alert-info" style="margin-top:16px">' + ico('lock') + '<div>Чат прошлого семестра доступен только для чтения. Материалы можно открыть и скачать.</div></div>' : '') +
+      '<div class="tabs" role="tablist" aria-label="Разделы чата" style="margin-top:16px">' + tabs.map(function (t) {
+        var cnt = t[0] === 'announcements' ? c.announcements.filter(function (a) { return a.isNew; }).length : t[0] === 'discussions' ? openTopics : 0;
+        return '<a class="tab" role="tab" aria-selected="' + (t[0] === tab) + '" href="' + base + '/' + t[0] + '">' + ico(t[2], 'ico-sm') + t[1] + (cnt ? '<span class="counter">' + cnt + '</span>' : '') + '</a>';
+      }).join('') + '</div></div>';
+  }
+
+  function pageChat(c, r, q) {
+    var tab = r[0] || 'announcements';
+    var body;
+    if (tab === 'announcements') body = r[1] === 'new' && isT() ? annForm(c) : r[1] ? annDetail(c, r[1]) : annList(c, q);
+    else if (tab === 'discussions') body = r[1] === 'new' ? topicForm(c, q) : r[1] ? topicView(c, r[1]) : topicList(c);
+    else if (tab === 'materials') body = r[1] === 'new' && isT() ? matForm(c) : r[1] ? matView(c, r[1]) : matList(c, q);
+    else if (tab === 'members') body = members(c, q);
+    else if (tab === 'chat') body = liveChat(c);
+    else if (tab === 'search') body = search(c, q);
+    else return pageNotFound();
+    var tabName = (TABS.find(function (t) { return t[0] === tab; }) || [0, 'Поиск'])[1];
+    setTitle(tabName + ' · ' + c.subject);
+    return '<div class="page">' + chatHeader(c, tab) + '<div class="chat-body">' + body + '</div></div>';
+  }
+
+  /* ---------- Объявления ---------- */
+  function annCard(c, a) {
+    var mats = (a.attach || []).map(function (id) { return c.materials.find(function (m) { return m.id === id; }); }).filter(Boolean);
+    var dl = a.deadline && W().deadlines.find(function (d) { return d.id === a.deadline; });
+    return '<article class="card card-pad ann' + (a.isNew ? ' is-new' : '') + (a.fresh ? ' is-fresh' : '') + '" id="' + a.id + '">' +
+      '<div class="msg-meta">' + avatar(a.author.name, 'teacher', 'avatar-sm') + '<span><b>' + esc(a.author.name === W().me.name ? 'Вы' : a.author.name) + '</b> · ' + esc(a.date) + (a.audience ? ' · ' + esc(a.audience) : '') + '</span>' + (a.isNew ? '<span class="badge badge-pink">Новое</span>' : '') + '</div>' +
+      '<h3 class="h4" style="margin:8px 0 4px">' + esc(a.title) + '</h3><p class="t-2">' + nl(a.body) + '</p>' +
+      (mats.length ? '<div class="attach-row">' + mats.map(function (m) { return '<a class="attach" href="' + chatBase(c) + '/materials/' + m.id + '">' + fileIcon(m) + '<span><b>' + esc(m.name) + '</b><span class="t-sm t-3">' + typeLabel(m) + ' · ' + esc(m.size) + '</span></span></a>'; }).join('') + '</div>' : '') +
+      '<div class="ann-actions">' +
+      (dl ? '<a class="link-action" href="#/calendar/' + dl.id + '" data-track="deadline">' + ico('calendar', 'ico-sm') + 'Срок: ' + dl.day + ' ноября, ' + dl.time + '</a>' : '') +
+      (!c.readonly && !isT() ? '<a class="link-action" href="' + chatBase(c) + '/discussions/new?about=' + encodeURIComponent(a.title) + '">' + ico('discuss', 'ico-sm') + 'Задать вопрос</a>' : '') +
+      '</div></article>';
+  }
+  function annList(c, q) {
+    var list = c.announcements;
+    var out = (isT() && !c.readonly ? '<div class="section-bar"><h2 class="h4">Объявления</h2><a class="btn btn-secondary" href="#/c/' + c.id + '/announcements/new">' + ico('plus') + 'Новое объявление</a></div>' : '<h2 class="sr-only">Объявления</h2>');
+    out += list.length ? '<div class="stack">' + list.map(function (a) { return annCard(c, a); }).join('') + '</div>'
+      : empty('megaphone', 'Объявлений пока нет', isT() ? 'Опубликуйте первое — его получат все участники потока.' : 'Здесь появятся сообщения преподавателя о сроках, переносах и материалах.', isT() ? '<a class="btn btn-primary" href="#/c/' + c.id + '/announcements/new">Новое объявление</a>' : '');
+    setTimeout(function () { var ch = chatById(c.id); if (!ch) return; var had = ch.announcements.some(function (a) { return a.isNew; }); ch.announcements.forEach(function (a) { a.isNew = false; a.fresh = false; }); if (had) { ch.unread = ch.topics.filter(function (t) { return t.isNew; }).length; save(); renderShell(parse().seg); } }, 2500);
+    return out;
+  }
+  function annDetail(c, id) {
+    var a = c.announcements.find(function (x) { return x.id === id; });
+    if (!a) return empty('megaphone', 'Объявление не найдено', 'Возможно, его удалили.', '<a class="btn btn-outline" href="' + chatBase(c) + '/announcements">Ко всем объявлениям</a>');
+    if (S.role === 'student' && a.id === 'a1') track('source');
+    var related = c.topics.filter(function (t) { return /№\s?2/.test(a.title) && /№\s?2/.test(t.title); });
+    return '<a class="back" href="javascript:history.back()">' + ico('back', 'ico-sm') + 'Назад</a>' +
+      '<div class="two-col"><div><p class="t-sm t-3" style="margin-bottom:8px">Исходное сообщение</p>' + annCard(c, a) + '</div>' +
+      '<aside class="side-card card card-pad"><h2 class="h4">Связанные обсуждения</h2>' +
+      (related.length ? related.map(function (t) { return '<a class="side-link" href="' + chatBase(c) + '/discussions/' + t.id + '">' + esc(t.title) + '<span class="t-sm t-3">' + plural(t.messages.length, 'сообщение', 'сообщения', 'сообщений') + '</span></a>'; }).join('') : '<p class="t-2" style="margin:8px 0 12px">По этому сообщению пока нет вопросов.</p>') +
+      (!c.readonly && !isT() ? '<a class="btn btn-outline" style="width:100%;margin-top:8px" href="' + chatBase(c) + '/discussions/new?about=' + encodeURIComponent(a.title) + '">Задать вопрос по работе</a>' : '') +
+      '</aside></div>';
+  }
+  function annForm(c) {
+    var d = S.draft && S.draft.chat === c.id ? S.draft : {};
+    return '<a class="back" href="#/c/' + c.id + '/announcements">' + ico('back', 'ico-sm') + 'Объявления</a>' +
+      '<form class="form card card-pad" data-form="ann" data-chat="' + c.id + '" novalidate><h2 class="h3">Новое объявление</h2>' +
+      '<div class="field"><span class="field-label">Кому</span><div class="audience">' + ico('users') + '<span><b>' + esc(c.subject) + '</b><span class="t-sm t-3" style="display:block">' + esc(c.streamFull[0].toUpperCase() + c.streamFull.slice(1)) + ' · все ' + plural(c.members, 'участник', 'участника', 'участников') + '</span></span></div></div>' +
+      '<div class="field"><label class="field-label" for="an-t">Заголовок</label><input class="input" id="an-t" name="title" maxlength="80" value="' + esc(d.title || '') + '" placeholder="Например, «Перенос практики в четверг»" data-autofocus></div>' +
+      '<div class="field"><label class="field-label" for="an-b">Текст объявления</label><textarea class="textarea" id="an-b" name="body" placeholder="Что изменилось и что нужно сделать студентам">' + esc(d.body || '') + '</textarea><span class="field-hint">Объявление придёт уведомлением всем участникам потока.</span></div>' +
+      '<div class="form-actions"><button class="btn btn-primary">Проверить и опубликовать</button><a class="btn btn-ghost" href="#/c/' + c.id + '/announcements">Отмена</a></div></form>';
+  }
+
+  /* ---------- Обсуждения ---------- */
+  function topicRow(c, t) {
+    var last = t.messages[t.messages.length - 1], n = t.messages.length - 1;
+    var teacherAnswered = t.messages.some(function (m) { return m.role === 'teacher'; });
+    var st = t.status === 'awaiting' && !teacherAnswered ? '<span class="badge badge-yellow">Ожидает ответа</span>' : teacherAnswered ? '<span class="badge badge-green">' + ico('check', 'ico-sm') + 'Ответ преподавателя</span>' : '';
+    return '<a class="card card-pad card-link topic' + (t.isNew ? ' is-new' : '') + '" href="' + chatBase(c) + '/discussions/' + t.id + '">' +
+      avatar(t.messages[0].author, t.messages[0].role) +
+      '<span class="topic-body"><span class="topic-title">' + esc(t.title) + '</span><span class="t-sm t-3">' + esc(t.messages[0].author) + ' · ' + esc(t.messages[0].date) + '</span>' +
+      '<span class="topic-meta">' + st + '<span class="t-sm t-3">' + (n ? plural(n, 'ответ', 'ответа', 'ответов') + ' · последний ' + esc(last.date) : 'Ответов пока нет') + '</span></span></span>' +
+      ico('right') + '</a>';
+  }
+  function topicList(c) {
+    var btn = '<a class="btn btn-' + (isT() ? 'secondary' : 'primary') + '" href="' + chatBase(c) + '/discussions/new">' + ico('plus') + (isT() ? 'Новая тема' : 'Задать вопрос') + '</a>';
+    var sorted = c.topics.slice().sort(function (a, b) { return (b.status === 'awaiting') - (a.status === 'awaiting'); });
+    return '<div class="section-bar"><h2 class="h4">Обсуждения <span class="t-3" style="font-weight:400">' + c.topics.length + '</span></h2>' + btn + '</div>' +
+      (c.topics.length ? '<div class="stack">' + sorted.map(function (t) { return topicRow(c, t); }).join('') + '</div>'
+        : empty('discuss', 'Обсуждений пока нет', 'Задайте первый вопрос — преподаватель ответит в этой же теме.', btn));
+  }
+  function topicForm(c, q) {
+    var about = q.about || '';
+    var title = about ? about.replace(/^Материалы к /, '').replace(/^Срок сдачи /, '') : '';
+    if (title) title = title[0].toUpperCase() + title.slice(1);
+    return '<a class="back" href="' + chatBase(c) + '/discussions">' + ico('back', 'ico-sm') + 'Обсуждения</a>' +
+      '<form class="form card card-pad" data-form="topic" data-chat="' + c.id + '" novalidate><h2 class="h3">' + (isT() ? 'Новая тема' : 'Задать вопрос') + '</h2>' +
+      '<p class="t-2">' + esc(c.subject) + ' · ' + esc(c.streamFull) + '</p>' +
+      '<div class="field"><label class="field-label" for="tp-t">Тема</label><input class="input" id="tp-t" name="title" maxlength="80" value="' + esc(title) + '" placeholder="' + (isT() ? 'Например, «Вопросы к следующей лекции»' : 'Например, «Лабораторная №2: сценарии»') + '"' + (title ? '' : ' data-autofocus') + '><span class="field-hint">Короткая тема помогает однокурсникам найти ответ поиском.</span></div>' +
+      '<div class="field"><label class="field-label" for="tp-b">' + (isT() ? 'Сообщение' : 'Вопрос') + '</label><textarea class="textarea" id="tp-b" name="body" placeholder="' + (isT() ? 'О чём хотите поговорить' : 'Опишите, что именно непонятно') + '"' + (title ? ' data-autofocus' : '') + '></textarea></div>' +
+      '<div class="alert alert-info">' + ico('info') + '<div>' + (isT() ? 'Тему увидят все ' + plural(c.members, 'участник', 'участника', 'участников') + ' чата.' : 'Вопрос увидят студенты и преподаватель этого чата. Ответ придёт уведомлением.') + '</div></div>' +
+      '<div class="form-actions"><button class="btn btn-primary">' + (isT() ? 'Опубликовать тему' : 'Опубликовать вопрос') + '</button><a class="btn btn-ghost" href="' + chatBase(c) + '/discussions">Отмена</a></div></form>';
+  }
+  function message(m, extra) {
+    var mine = m.author === W().me.name;
+    return '<div class="msg' + (m.role === 'teacher' ? ' is-teacher' : '') + (m.fresh ? ' is-fresh' : '') + '" id="' + m.id + '">' + avatar(m.author, m.role) +
+      '<div class="msg-main"><div class="msg-meta"><b>' + esc(mine ? m.author + ' (вы)' : m.author) + '</b><span>' + (m.role === 'teacher' ? 'Преподаватель' : 'Студент') + ' · ' + esc(m.date) + '</span></div>' +
+      '<div class="msg-body">' + nl(m.text) + '</div>' + (extra || '') + '</div></div>';
+  }
+  function topicView(c, id) {
+    var t = c.topics.find(function (x) { return x.id === id; });
+    if (!t) return empty('discuss', 'Тема не найдена', 'Возможно, её удалили.', '<a class="btn btn-outline" href="' + chatBase(c) + '/discussions">Ко всем обсуждениям</a>');
+    if (t.isNew) { t.isNew = false; c.unread = Math.max(0, c.unread - 1); setTimeout(function () { renderShell(parse().seg); }, 0); }
+    var answered = t.messages.some(function (m) { return m.role === 'teacher'; });
+    var awaitingForTeacher = isT() && !answered;
+    var mineQ = !isT() && t.messages[0].author === W().me.name && !answered;
+    var out = '<a class="back" href="' + chatBase(c) + '/discussions">' + ico('back', 'ico-sm') + 'Все обсуждения</a>' +
+      '<div class="card thread"><div class="thread-head"><h2 class="h3">' + esc(t.title) + '</h2><p class="t-sm t-3">' + plural(t.messages.length, 'сообщение', 'сообщения', 'сообщений') + ' · ' + esc(c.subject) + '</p></div>' +
+      (t.justCreated ? '<div class="alert alert-success" style="margin:0 24px 8px">' + ico('checkCircle') + '<div><b>Вопрос опубликован.</b> Когда преподаватель ответит, мы пришлём уведомление, а ответ появится в этой теме.</div></div>' : '') +
+      '<div class="thread-msgs">' + t.messages.map(function (m, i) { return message(m); }).join('') +
+      (mineQ ? '<div class="waiting">' + ico('clock', 'ico-sm') + 'Ждём ответа преподавателя</div>' : '') +
+      '</div>' +
+      '<form class="composer" data-form="reply" data-chat="' + c.id + '" data-topic="' + t.id + '"><label class="sr-only" for="rp">' + (awaitingForTeacher ? 'Ответ студенту' : 'Ответить в теме') + '</label>' +
+      (awaitingForTeacher ? '<span class="badge badge-yellow" style="align-self:flex-start">Студент ждёт ответа</span>' : '') +
+      '<div class="composer-row"><textarea class="textarea" id="rp" name="text" rows="1" placeholder="' + (awaitingForTeacher ? 'Ответ для ' + esc(t.messages[0].author.split(' ')[0]) + 'а' : 'Ответить в теме') + '"></textarea><button class="btn btn-primary" aria-label="Отправить">' + ico('send') + '<span class="hide-sm">' + (awaitingForTeacher ? 'Опубликовать ответ' : 'Отправить') + '</span></button></div></form></div>';
+    t.justCreated = false;
+    t.messages.forEach(function (m) { m.fresh = false; });
+    return out;
+  }
+
+  /* ---------- Материалы ---------- */
+  function matRow(c, m) {
+    return '<a class="card card-pad card-link mat' + (m.fresh ? ' is-fresh' : '') + '" href="' + chatBase(c) + '/materials/' + m.id + '">' + fileIcon(m) +
+      '<span class="mat-body"><span class="mat-name">' + esc(m.name) + '</span><span class="t-sm t-3">' + esc(m.author.name === W().me.name ? 'Вы' : m.author.name) + ' · ' + esc(m.date.replace(/ 2026,.*/, '')) + ' · ' + typeLabel(m) + ' · ' + esc(m.size) + '</span>' +
+      (m.desc ? '<span class="t-2 mat-desc">' + esc(m.desc) + '</span>' : '') + '</span>' + ico('right') + '</a>';
+  }
+  function matList(c, q) {
+    var type = q.type || 'all', f = (q.f || '').toLowerCase();
+    var list = c.materials.filter(function (m) { return (type === 'all' || m.type === type) && (!f || (m.name + ' ' + m.desc).toLowerCase().indexOf(f) >= 0); });
+    var chip = function (k, l) { var n = k === 'all' ? c.materials.length : c.materials.filter(function (m) { return m.type === k; }).length; if (!n && k !== 'all') return ''; return '<a class="chip" aria-pressed="' + (type === k) + '" href="' + chatBase(c) + '/materials?type=' + k + (f ? '&f=' + encodeURIComponent(q.f) : '') + '">' + l + ' <span class="t-3">' + n + '</span></a>'; };
+    var out = '<div class="section-bar"><h2 class="h4">Материалы</h2>' + (isT() && !c.readonly ? '<a class="btn btn-secondary" href="#/c/' + c.id + '/materials/new">' + ico('plus') + 'Добавить материал</a>' : '') + '</div>' +
+      '<div class="filters"><div class="chips">' + chip('all', 'Все') + chip('pdf', 'PDF') + chip('video', 'Видео') + chip('link', 'Ссылки') + '</div>' +
+      '<form class="input-wrap mat-filter" data-form="mat-filter" data-base="' + chatBase(c) + '" data-type="' + type + '" role="search">' + ico('search') + '<input class="input" name="f" value="' + esc(q.f || '') + '" placeholder="Найти материал" aria-label="Найти материал"></form></div>';
+    out += list.length ? '<div class="stack">' + list.map(function (m) { return matRow(c, m); }).join('') + '</div>'
+      : c.materials.length ? empty('search', 'Ничего не нашлось', 'Попробуйте другое название или выберите «Все».', '<a class="btn btn-outline" href="' + chatBase(c) + '/materials">Сбросить фильтры</a>')
+        : empty('file', 'Материалов пока нет', isT() ? 'Добавьте файл или ссылку — студенты получат уведомление.' : 'Здесь появятся задания, конспекты и записи занятий.', isT() ? '<a class="btn btn-primary" href="#/c/' + c.id + '/materials/new">Добавить материал</a>' : '');
+    c.materials.forEach(function (m) { m.fresh = false; });
+    return out;
+  }
+  function matView(c, id) {
+    var m = c.materials.find(function (x) { return x.id === id; });
+    if (!m) return empty('file', 'Материал не найден', 'Возможно, его удалили или перенесли.', '<a class="btn btn-outline" href="' + chatBase(c) + '/materials">Ко всем материалам</a>');
+    if (c.readonly && /SQL/.test(m.name)) track('archive');
+    var prev;
+    if (m.type === 'video') prev = '<div class="video" role="img" aria-label="Видеоплеер"><button class="video-play" data-act="play" aria-label="Воспроизвести">' + ico('play') + '</button><div class="video-bar"><span>00:00</span><div class="video-track"><i></i></div><span>' + esc(m.duration || '') + '</span></div></div>';
+    else if (m.type === 'link') prev = '<div class="linkprev">' + ico('external') + '<b class="t-lg">' + esc(m.name) + '</b><span class="t-3">' + esc(m.size) + '</span><a class="btn btn-primary" href="' + esc(m.url) + '" target="_blank" rel="noopener">Открыть на сайте</a></div>';
+    else prev = '<div class="pdf"><div class="pdf-page"><p class="t-sm" style="color:var(--c-pink);font-weight:700">' + esc(m.preview ? m.preview.kicker : '') + '</p><h3 class="h2" style="margin:6px 0 20px">' + esc(m.preview ? m.preview.h : m.name) + '</h3><ol>' + (m.preview ? m.preview.lines : ['Предпросмотр недоступен']).map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ol><div class="pdf-lines"><i></i><i></i><i style="width:72%"></i><i></i><i style="width:56%"></i></div></div><p class="t-sm t-3" style="text-align:center;margin-top:8px">Страница 1 из 4</p></div>';
+    var ann = m.ann && c.announcements.find(function (a) { return a.id === m.ann; });
+    return '<a class="back" href="' + chatBase(c) + '/materials">' + ico('back', 'ico-sm') + 'Все материалы</a>' +
+      '<div class="two-col mat-view"><div><h2 class="h3" style="margin-bottom:12px;word-break:break-word">' + esc(m.name) + '</h2>' + prev + '</div>' +
+      '<aside class="side-card card card-pad"><h2 class="h4">О материале</h2><dl class="facts"><dt>Автор</dt><dd>' + esc(m.author.name) + '</dd><dt>Опубликован</dt><dd>' + esc(m.date) + '</dd><dt>Тип и размер</dt><dd>' + typeLabel(m) + ' · ' + esc(m.size) + '</dd>' + (m.desc ? '<dt>Описание</dt><dd>' + esc(m.desc) + '</dd>' : '') + '</dl>' +
+      '<div class="side-actions">' + (m.type !== 'link' ? '<button class="btn btn-primary" data-act="download" data-name="' + esc(m.name) + '">' + ico('download') + 'Скачать</button>' : '') +
+      (ann ? '<a class="btn btn-outline" href="' + chatBase(c) + '/announcements/' + ann.id + '">' + ico('megaphone') + 'Исходное сообщение</a>' : '') +
+      (!c.readonly && !isT() ? '<a class="btn btn-ghost" href="' + chatBase(c) + '/discussions/new?about=' + encodeURIComponent(m.name.replace(/\.\w+$/, '')) + '">' + ico('discuss') + 'Задать вопрос по материалу</a>' : '') + '</div></aside></div>';
+  }
+  function matForm(c) {
+    return '<a class="back" href="#/c/' + c.id + '/materials">' + ico('back', 'ico-sm') + 'Материалы</a>' +
+      '<form class="form card card-pad" data-form="mat" data-chat="' + c.id + '" novalidate><h2 class="h3">Добавить материал</h2><p class="t-2">' + esc(c.subject) + ' · ' + esc(c.streamFull) + '</p>' +
+      '<div class="field"><span class="field-label">Файл</span><label class="dropzone" for="mf">' + ico('clip') + '<span id="mf-label"><b style="color:var(--c-blue)">Выберите файл</b> или перетащите сюда<span class="t-sm t-3" style="display:block">PDF, DOCX, MP4 · до 200 МБ</span></span></label><input type="file" id="mf" name="file" class="sr-only">' +
+      '<span class="field-hint">Нет файла под рукой? <button type="button" class="link-action t-sm" data-act="pick-demo">Использовать файл из примера: «ЛР №4 — первый прототип.pdf»</button></span></div>' +
+      '<div class="field"><label class="field-label" for="mt">Название</label><input class="input" id="mt" name="title" placeholder="Например, «ЛР №4 — первый прототип»"><span class="field-hint">Подставится из имени файла — можно изменить.</span></div>' +
+      '<div class="field"><label class="field-label" for="md">Сообщение к материалу</label><textarea class="textarea" id="md" name="desc" placeholder="Что сделать с материалом и к какому сроку"></textarea><span class="field-hint">Сообщение с вложением появится в объявлениях — по нему студенты найдут источник файла.</span></div>' +
+      '<div class="form-actions"><button class="btn btn-primary">Опубликовать материал</button><a class="btn btn-ghost" href="#/c/' + c.id + '/materials">Отмена</a></div></form>';
+  }
+
+  /* ---------- Участники ---------- */
+  function members(c, q) {
+    var f = (q.f || '').toLowerCase();
+    var list = (c.memberList || []).filter(function (n) { return !f || n.toLowerCase().indexOf(f) >= 0; });
+    return '<div class="section-bar"><h2 class="h4">Участники <span class="t-3" style="font-weight:400">' + c.members + '</span></h2>' +
+      '<form class="input-wrap mat-filter" data-form="mem-filter" data-base="' + chatBase(c) + '" role="search">' + ico('search') + '<input class="input" name="f" value="' + esc(q.f || '') + '" placeholder="Найти участника" aria-label="Найти участника"></form></div>' +
+      '<h3 class="t-sm t-3 t-strong" style="margin:8px 0">Преподаватель</h3><div class="card card-pad person">' + avatar(c.teacher.name, 'teacher', 'avatar-lg') + '<span><b>' + esc(c.teacher.name) + '</b><span class="t-sm t-3" style="display:block">' + esc(c.subject) + '</span></span></div>' +
+      '<h3 class="t-sm t-3 t-strong" style="margin:24px 0 8px">Студенты · ' + list.length + '</h3>' +
+      (list.length ? '<div class="people">' + list.map(function (n) { return '<div class="person">' + avatar(n, 'student') + '<span>' + esc(n) + (n === W().me.name ? ' <span class="t-3">(вы)</span>' : '') + '</span></div>'; }).join('') + '</div>' : '<p class="t-2">Никого не нашли по запросу «' + esc(q.f) + '».</p>');
+  }
+
+  /* ---------- Чат ---------- */
+  function liveChat(c) {
+    return '<div class="card thread live"><div class="thread-msgs">' +
+      '<div class="day-sep"><span>8 ноября</span></div>' +
+      (c.chat.length ? c.chat.map(function (m) { return message(m); }).join('') : '<p class="t-2" style="text-align:center;padding:24px">Сообщений пока нет. Напишите первым.</p>') +
+      '<span class="stream-end"></span></div>' +
+      (c.readonly ? '' : '<form class="composer" data-form="chat" data-chat="' + c.id + '"><label class="sr-only" for="cm">Сообщение</label><div class="composer-row"><textarea class="textarea" id="cm" name="text" rows="1" placeholder="Сообщение для ' + plural(c.members, 'участника', 'участников', 'участников') + ' · Enter — отправить" data-autofocus></textarea><button class="btn btn-primary" aria-label="Отправить">' + ico('send') + '<span class="hide-sm">Отправить</span></button></div></form>') + '</div>';
+  }
+
+  /* ---------- Поиск ---------- */
+  function tokens(q) { return q.toLowerCase().replace(/№/g, ' ').split(/\s+/).filter(Boolean).map(function (t) { return t.length > 5 ? t.slice(0, t.length - 2) : t; }); }
+  function hits(text, tk) { var s = text.toLowerCase().replace(/№/g, ' '); return tk.every(function (t) { return s.indexOf(t) >= 0; }); }
+  function hl(text, tk) {
+    var out = esc(text);
+    tk.forEach(function (t) { var re = new RegExp('(' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[а-яёa-z]*)', 'gi'); out = out.replace(re, '<mark>$1</mark>'); });
+    return out;
+  }
+  function search(c, q) {
+    var query = q.q || '', kind = q.k || 'all', tk = tokens(query);
+    var files = [], msgs = [];
+    if (tk.length) {
+      c.materials.forEach(function (m) { if (hits(m.name + ' ' + m.desc, tk)) files.push(m); });
+      c.announcements.forEach(function (a) { if (hits(a.title + ' ' + a.body, tk)) msgs.push({ href: chatBase(c) + '/announcements/' + a.id, where: 'Объявление', title: a.title, text: a.body, author: a.author.name, date: a.date }); });
+      c.topics.forEach(function (t) { t.messages.forEach(function (m) { if (hits(t.title + ' ' + m.text, tk)) msgs.push({ href: chatBase(c) + '/discussions/' + t.id, where: 'Обсуждение', title: t.title, text: m.text, author: m.author, date: m.date }); }); });
+      c.chat.forEach(function (m) { if (hits(m.text, tk)) msgs.push({ href: chatBase(c) + '/chat', where: 'Чат', title: '', text: m.text, author: m.author, date: m.date }); });
+    }
+    var base = chatBase(c) + '/search?q=' + encodeURIComponent(query);
+    var chip = function (k, l, n) { return '<a class="chip" aria-pressed="' + (kind === k) + '" href="' + base + '&k=' + k + '">' + l + ' <span class="t-3">' + n + '</span></a>'; };
+    var out = '<div class="section-bar"><h2 class="h4">Результаты поиска</h2></div>' +
+      '<form class="searchbar" data-form="chat-search" data-chat="' + c.id + '" role="search" style="max-width:640px"><div class="input-wrap">' + ico('search') + '<input class="input" name="q" value="' + esc(query) + '" aria-label="Запрос" data-autofocus></div><button class="btn btn-primary">Найти</button></form>';
+    if (!tk.length) return out + empty('search', 'Введите запрос', 'Ищем по объявлениям, обсуждениям, чату и названиям файлов этого предмета.');
+    out += '<div class="chips" style="margin:16px 0">' + chip('all', 'Всё', files.length + msgs.length) + chip('files', 'Файлы', files.length) + chip('msgs', 'Сообщения', msgs.length) + '</div>';
+    if (!files.length && !msgs.length) return out + empty('search', 'Ничего не нашлось', 'По запросу «' + esc(query) + '» нет сообщений и файлов. Попробуйте другое слово или номер работы.');
+    if (kind !== 'msgs' && files.length) out += '<h3 class="t-sm t-3 t-strong" style="margin:8px 0">Файлы</h3><div class="stack">' + files.map(function (m) {
+      return '<div class="card card-pad res">' + fileIcon(m) + '<span class="mat-body"><a class="mat-name" href="' + chatBase(c) + '/materials/' + m.id + '">' + hl(m.name, tk) + '</a><span class="t-sm t-3">' + esc(m.author.name) + ' · ' + esc(m.date) + ' · ' + esc(m.size) + '</span>' +
+        '<span class="res-actions"><a class="link-action" href="' + chatBase(c) + '/materials/' + m.id + '">Открыть файл</a>' + (m.ann ? '<a class="link-action" href="' + chatBase(c) + '/announcements/' + m.ann + '">Перейти к сообщению</a>' : '') + '</span></span></div>';
+    }).join('') + '</div>';
+    if (kind !== 'files' && msgs.length) out += '<h3 class="t-sm t-3 t-strong" style="margin:20px 0 8px">Сообщения</h3><div class="stack">' + msgs.map(function (r) {
+      return '<a class="card card-pad card-link res" href="' + r.href + '"><span class="filetype filetype-msg">' + ico(r.where === 'Объявление' ? 'megaphone' : 'discuss') + '</span><span class="mat-body"><span class="t-sm t-3">' + r.where + (r.title ? ' · ' + esc(r.title) : '') + '</span><span>' + hl(r.text.replace(/\n/g, ' '), tk) + '</span><span class="t-sm t-3">' + esc(r.author) + ' · ' + esc(r.date) + '</span></span>' + ico('right') + '</a>';
+    }).join('') + '</div>';
+    return out;
+  }
+
+  /* ---------- Календарь ---------- */
+  function deadlineRow(d) {
+    var c = chatById(d.chat), left = d.day - 8;
+    return '<a class="card card-pad card-link dl" href="#/calendar/' + d.id + '"><div class="datebox' + (left <= 3 ? ' is-urgent' : '') + '"><b>' + d.day + '</b><span>НОЯ</span></div>' +
+      '<span class="mat-body"><span class="mat-name">' + esc(d.title) + '</span><span class="t-sm t-3">' + esc(c.subject) + ' · ' + esc(c.streamLabel) + ' · до ' + d.time + '</span>' +
+      '<span class="topic-meta">' + (left <= 3 ? '<span class="badge badge-pink">' + (left === 0 ? 'Сегодня' : 'Через ' + plural(left, 'день', 'дня', 'дней')) + '</span>' : '<span class="badge badge-gray">Через ' + plural(left, 'день', 'дня', 'дней') + '</span>') + (d.changed ? '<span class="badge badge-orange">' + ico('refresh', 'ico-sm') + 'Срок изменён</span>' : '') + '</span></span>' + ico('right') + '</a>';
+  }
+  function pageCalendar(q) {
+    setTitle('Дедлайны');
+    var mode = q.v === 'month' ? 'month' : 'list', w = W();
+    var seg = '<div class="segmented" role="group" aria-label="Вид"><a href="#/calendar" role="button" aria-pressed="' + (mode === 'list') + '">Список</a><a href="#/calendar?v=month" role="button" aria-pressed="' + (mode === 'month') + '">Месяц</a></div>';
+    var out = '<div class="page"><div class="page-head"><div><h1 class="h1">Дедлайны</h1><p class="t-2" style="margin-top:4px">Ноябрь 2026 · сроки по всем вашим дисциплинам</p></div>' + seg + '</div>';
+    if (mode === 'list') {
+      var soon = w.deadlines.filter(function (d) { return d.day - 8 <= 7; }), later = w.deadlines.filter(function (d) { return d.day - 8 > 7; });
+      out += '<h2 class="h4 block-h">На этой неделе</h2><div class="stack">' + soon.map(deadlineRow).join('') + '</div>';
+      if (later.length) out += '<h2 class="h4 block-h">Позже</h2><div class="stack">' + later.map(deadlineRow).join('') + '</div>';
+    } else {
+      var first = new Date(2026, 10, 1).getDay(); first = (first + 6) % 7;
+      var cells = '';
+      ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].forEach(function (d) { cells += '<div class="cal-dow">' + d + '</div>'; });
+      for (var i = 0; i < first; i++) cells += '<div class="cal-cell is-out"></div>';
+      for (var day = 1; day <= 30; day++) {
+        var ds = w.deadlines.filter(function (d) { return d.day === day; });
+        cells += '<div class="cal-cell' + (day === 8 ? ' is-today' : '') + '"><span class="cal-num">' + day + '</span>' + ds.map(function (d) { return '<a class="cal-ev' + (d.day - 8 <= 3 ? ' is-urgent' : '') + '" href="#/calendar/' + d.id + '" title="' + esc(d.title) + '">' + esc(d.title) + '</a>'; }).join('') + '</div>';
+      }
+      for (var k = (first + 30) % 7; k && k < 7; k++) cells += '<div class="cal-cell is-out"></div>';
+      out += '<div class="cal card">' + cells + '</div>';
+    }
+    return out + '</div>';
+  }
+  function pageDeadline(id) {
+    var d = W().deadlines.find(function (x) { return x.id === id; });
+    if (!d) return pageNotFound();
+    var c = chatById(d.chat);
+    setTitle(d.title);
+    var ann = d.ann && c.announcements.find(function (a) { return a.id === d.ann; });
+    if (d.changed) track('deadline');
+    return '<div class="page"><nav class="crumbs t-sm" aria-label="Навигационная цепочка"><a href="#/calendar">Дедлайны</a>' + ico('right', 'ico-sm') + '<span>' + esc(d.title) + '</span></nav>' +
+      '<h1 class="h2" style="margin-top:8px">' + esc(d.title) + '</h1><p class="t-2">' + esc(c.subject) + ' · ' + esc(c.streamLabel) + '</p>' +
+      '<div class="two-col" style="margin-top:24px"><div class="stack">' +
+      '<div class="card card-pad dl-now"><span class="t-sm t-3">Актуальный срок сдачи</span><b class="h2">' + d.day + ' ноября 2026, ' + d.time + '</b>' +
+      (d.changed ? '<div class="alert alert-warning" style="margin-top:12px">' + ico('refresh') + '<div><b>Срок изменён.</b> Ранее: ' + esc(d.changed.from) + '. Перенёс ' + esc(d.changed.by) + ' ' + esc(d.changed.on) + '.</div></div>' : '') + '</div>' +
+      (ann ? '<div><h2 class="h4" style="margin:8px 0 12px">Сообщение-источник</h2>' + annCard(c, ann).replace(/<a class="link-action" href="#\/calendar[^>]*>.*?<\/a>/, '') + '</div>' : '<div class="alert alert-info">' + ico('info') + '<div>Срок указан в учебном плане дисциплины. Вопросы задавайте в обсуждениях чата.</div></div>') +
+      '</div><aside class="side-card card card-pad"><h2 class="h4">Действия</h2><div class="side-actions">' +
+      '<a class="btn btn-primary" href="#/c/' + c.id + '/announcements">Открыть объявления</a>' +
+      '<a class="btn btn-outline" href="#/c/' + c.id + '/materials">Материалы предмета</a>' +
+      (isT() ? '' : '<a class="btn btn-ghost" href="#/c/' + c.id + '/discussions/new?about=' + encodeURIComponent(d.title) + '">Задать вопрос по сроку</a>') +
+      '<a class="btn btn-ghost" href="#/calendar">Назад к дедлайнам</a></div></aside></div></div>';
+  }
+
+  /* ---------- Архив ---------- */
+  function pageArchive() {
+    setTitle('Архив');
+    var w = W();
+    return '<div class="page"><div class="page-head"><div><h1 class="h1">Архив</h1><p class="t-2" style="margin-top:4px">Чаты, сообщения и материалы прошлых семестров — только для чтения</p></div></div>' +
+      '<h2 class="h4 block-h">Весна 2026 <span class="badge badge-gray" style="vertical-align:middle">Завершён</span></h2><div class="subj-grid">' +
+      w.archive.map(function (id) {
+        var c = w.chats[id];
+        return '<a class="card card-link subj" href="#/archive/' + c.id + '/materials"><span class="subj-ava" style="background:var(--c-surface-2);color:var(--c-text-2)">' + esc(c.abbr) + '</span><span class="subj-body"><span class="subj-name">' + esc(c.subject) + ' · ' + esc(c.stream) + '</span><span class="t-sm t-3">' + esc(c.teacher.name) + ' · ' + c.msgCount + ' сообщений · ' + plural(c.materials.length, 'материал', 'материала', 'материалов') + '</span></span>' + ico('right') + '</a>';
+      }).join('') + '</div>' +
+      '<h2 class="h4 block-h">Осень 2025</h2><div class="card card-muted card-pad t-2">Чаты осеннего семестра 2025 перенесены в архив университета. Запросить их можно через «Заявки и очереди» в my.itmo.</div></div>';
+  }
+
+  /* ---------- Формы ---------- */
+  function fieldError(form, name, text) {
+    var inp = form.elements[name], fld = inp.closest('.field');
+    fld.classList.add('is-invalid');
+    var e = fld.querySelector('.field-error');
+    if (!e) { e = document.createElement('span'); e.className = 'field-error'; e.id = name + '-err'; fld.appendChild(e); }
+    e.innerHTML = ico('alert', 'ico-sm') + esc(text);
+    inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', e.id);
+    return inp;
+  }
+  function clearErrors(form) { form.querySelectorAll('.is-invalid').forEach(function (f) { f.classList.remove('is-invalid'); var e = f.querySelector('.field-error'); e && e.remove(); }); form.querySelectorAll('[aria-invalid]').forEach(function (i) { i.removeAttribute('aria-invalid'); }); }
+
+  document.addEventListener('submit', function (e) {
+    var f = e.target, kind = f.dataset.form;
+    if (!kind) return;
+    e.preventDefault();
+    var v = function (n) { return (f.elements[n] && f.elements[n].value || '').trim(); };
+    var c = f.dataset.chat && chatById(f.dataset.chat);
+    clearErrors(f);
+
+    if (kind === 'catalog-filter') return go('#/chats' + (v('f') ? '?f=' + encodeURIComponent(v('f')) : ''));
+    if (kind === 'mat-filter') return go(f.dataset.base + '/materials?type=' + f.dataset.type + (v('f') ? '&f=' + encodeURIComponent(v('f')) : ''));
+    if (kind === 'mem-filter') return go(f.dataset.base + '/members' + (v('f') ? '?f=' + encodeURIComponent(v('f')) : ''));
+    if (kind === 'chat-search') {
+      if (!v('q')) { f.elements.q.focus(); f.elements.q.placeholder = 'Введите слово, например «лабораторная 2»'; return; }
+      return go(chatBase(c) + '/search?q=' + encodeURIComponent(v('q')));
+    }
+    if (kind === 'topic') {
+      var bad = null;
+      if (!v('body')) bad = fieldError(f, 'body', isT() ? 'Напишите сообщение для темы' : 'Опишите вопрос, чтобы преподаватель смог ответить');
+      if (!v('title')) bad = fieldError(f, 'title', 'Добавьте тему — по ней вопрос найдут в списке');
+      if (bad) return bad.focus();
+      var t = { id: nid('t'), title: v('title'), status: isT() ? 'open' : 'awaiting', justCreated: !isT(), messages: [{ id: nid('m'), author: W().me.name, role: role(), date: now(), text: v('body') }] };
+      c.topics.unshift(t);
+      if (isT()) { track(c.kind === 'lecture' ? 'topic' : 'x'); toast('Тема опубликована', null); }
+      else {
+        if (c.id === 'pui-11') track('ask');
+        scheduleTeacherReply(c.id, t.id);
+      }
+      save(); return go(chatBase(c) + '/discussions/' + t.id);
+    }
+    if (kind === 'reply' || kind === 'chat') {
+      var text = v('text');
+      if (!text) { f.elements.text.focus(); return; }
+      var msg = { id: nid('m'), author: W().me.name, role: role(), date: now(), text: text, fresh: true };
+      if (kind === 'reply') {
+        var tp = c.topics.find(function (x) { return x.id === f.dataset.topic; });
+        var wasAwaiting = isT() && !tp.messages.some(function (m) { return m.role === 'teacher'; });
+        tp.messages.push(msg);
+        if (wasAwaiting) { tp.status = 'answered'; toast('Ответ опубликован — студент получит уведомление'); track('reply'); }
+      } else {
+        c.chat.push(msg);
+        if (c.id === 'pui-l1') track('lecturechat');
+      }
+      save(); render();
+      var ta = view.querySelector('textarea'); ta && ta.focus();
+      return;
+    }
+    if (kind === 'ann') {
+      var bad2 = null;
+      if (!v('body')) bad2 = fieldError(f, 'body', 'Напишите текст — что изменилось и что сделать студентам');
+      if (!v('title')) bad2 = fieldError(f, 'title', 'Добавьте заголовок, чтобы объявление нашли в списке');
+      if (bad2) return bad2.focus();
+      S.draft = { chat: c.id, title: v('title'), body: v('body') };
+      modal('<h2 class="h3" id="mdl-t">Опубликовать объявление?</h2><p class="t-2" style="margin-top:4px">Его получат ' + plural(c.members, 'участник', 'участника', 'участников') + ' потока ' + esc(c.stream) + '.</p>' +
+        '<div class="card card-pad" style="margin-top:16px;background:var(--c-surface);border-color:transparent"><div class="t-sm t-3">' + esc(c.subject) + ' · ' + esc(c.streamFull) + '</div><b class="h4" style="display:block;margin:4px 0">' + esc(v('title')) + '</b><p class="t-2">' + nl(v('body')) + '</p></div>' +
+        '<div class="modal-actions"><button class="btn btn-ghost" data-close>Редактировать</button><button class="btn btn-primary" data-ok>Опубликовать для ' + plural(c.members, 'человека', 'человек', 'человек') + '</button></div>', function () {
+        var a = { id: nid('a'), author: { name: W().me.name, ini: W().me.ini }, date: nowFull(), audience: c.streamFull, title: S.draft.title, body: S.draft.body, fresh: true };
+        c.announcements.unshift(a);
+        S.draft = null;
+        if (c.id === 'pui-11') track('announce');
+        save(); go('#/c/' + c.id + '/announcements');
+        toast('Объявление опубликовано для ' + plural(c.members, 'участника', 'участников', 'участников'));
+      });
+      return;
+    }
+    if (kind === 'mat') {
+      var file = f.elements.file.files[0] || f._picked;
+      var bad3 = null;
+      if (!v('title')) bad3 = fieldError(f, 'title', 'Добавьте название материала');
+      if (!file) { var dz = f.querySelector('.dropzone'); dz.style.borderColor = 'var(--c-red)'; bad3 = fieldError(f, 'file', 'Выберите файл для публикации'); }
+      if (bad3) return bad3.focus();
+      var name = v('title'), ext = (file.name.split('.').pop() || 'pdf').toLowerCase();
+      if (!/\.\w{2,4}$/.test(name)) name += '.' + ext;
+      var m = { id: nid('m'), type: ext === 'mp4' ? 'video' : ext === 'pdf' ? 'pdf' : 'pdf', name: name, size: fmtSize(file.size), author: { name: W().me.name }, date: nowFull(), desc: v('desc'), fresh: true,
+        preview: { kicker: c.subject, h: name.replace(/\.\w+$/, ''), lines: (v('desc') || 'Описание не добавлено').split(/\n|\. /).filter(Boolean).slice(0, 4) } };
+      var a2 = { id: nid('a'), author: { name: W().me.name }, date: nowFull(), title: 'Новый материал: ' + name.replace(/\.\w+$/, ''), body: v('desc') || 'Добавлен новый материал.', attach: [m.id] };
+      m.ann = a2.id;
+      c.materials.unshift(m); c.announcements.unshift(a2);
+      if (c.id === 'pui-11' && /лр\s*№?\s*4/i.test(name)) track('material');
+      else if (c.id === 'pui-11') track('material');
+      save(); go('#/c/' + c.id + '/materials');
+      toast('Материал опубликован и доступен ' + plural(c.members, 'участнику', 'участникам', 'участникам'), '#/c/' + c.id + '/materials/' + m.id, 'Открыть');
+    }
+  });
+  function fmtSize(b) { if (!b) return '312 КБ'; return b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' МБ' : Math.max(1, Math.round(b / 1024)) + ' КБ'; }
+
+  /* Выбор файла: имя подставляется в название */
+  function pickFile(form, file) {
+    document.getElementById('mf-label').innerHTML = '<b>' + esc(file.name) + '</b><span class="t-sm t-3" style="display:block">Выбран файл · ' + fmtSize(file.size) + ' · <u>заменить</u></span>';
+    if (!form.elements.title.value) form.elements.title.value = file.name.replace(/\.\w+$/, '');
+    clearErrors(form); form.querySelector('.dropzone').style.borderColor = '';
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.id !== 'mf' || !e.target.files[0]) return;
+    e.target.form._picked = null;
+    pickFile(e.target.form, e.target.files[0]);
+  });
+
+  /* Имитация ответа преподавателя на вопрос студента */
+  function scheduleTeacherReply(chatId, topicId) {
+    setTimeout(function () {
+      if (S.role !== 'student') return;
+      var c = S.worlds.student.chats[chatId], t = c && c.topics.find(function (x) { return x.id === topicId; });
+      if (!t || t.messages.some(function (m) { return m.role === 'teacher'; })) return;
+      var reply = /кноп|интерфейс|обмен/i.test(t.messages[0].text) ? 'Описывайте обмен информацией без элементов интерфейса. Названия кнопок и расположение элементов покажете в прототипе.' : 'Хороший вопрос! Разберём подробнее на практике в четверг, а коротко — ориентируйтесь на пример в материалах к работе.';
+      t.messages.push({ id: nid('m'), author: c.teacher.name, role: 'teacher', date: now(), text: reply, fresh: true });
+      t.status = 'answered';
+      var p = parse().seg;
+      var here = p[0] === 'c' && p[1] === chatId && p[3] === topicId;
+      if (!here) { t.isNew = true; c.unread += 1; }
+      save();
+      if (here) render(); else renderShell(p);
+      toast(c.teacher.name + ' ответил на ваш вопрос', here ? null : '#/c/' + chatId + '/discussions/' + topicId, 'Открыть');
+    }, 7000);
+  }
+
+  /* ---------- Клики ---------- */
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('[data-act]');
+    var tr = e.target.closest('[data-track]');
+    if (tr && isT() && tr.dataset.track === 'deadline') { /* учтётся на странице дедлайна */ }
+    if (!a) return;
+    var act = a.dataset.act;
+    if (act === 'role') {
+      S.role = isT() ? 'student' : 'teacher'; save();
+      closeMenu(); go('#/chats'); render();
+      toast('Вы вошли как ' + (isT() ? 'преподаватель — Андрей Балканский' : 'студент — Никита Лежнев'));
+    }
+    if (act === 'reset') {
+      closeMenu();
+      modal('<h2 class="h3" id="mdl-t">Сбросить прототип?</h2><p class="t-2" style="margin-top:8px">Созданные вопросы, объявления и материалы удалятся, данные вернутся к исходным. Это нужно перед каждым новым респондентом.</p><div class="modal-actions"><button class="btn btn-ghost" data-close>Отмена</button><button class="btn btn-danger" data-ok>Сбросить данные</button></div>', function () {
+        var r = S.role; S = fresh(); S.role = r; save(); go('#/chats'); render(); toast('Данные прототипа сброшены');
+      });
+    }
+    if (act === 'menu') { var m = document.getElementById('usermenu'); var open = m.hidden; m.hidden = !open; a.setAttribute('aria-expanded', open); if (open) m.querySelector('button').focus(); }
+    if (act === 'drawer') document.body.classList.toggle('drawer-open');
+    if (act === 'pick-demo') { var fm = a.closest('form'); fm._picked = { name: 'ЛР №4 — первый прототип.pdf', size: 319488 }; pickFile(fm, fm._picked); a.parentElement.remove(); }
+    if (act === 'download')toast('Файл «' + a.dataset.name + '» скачан');
+    if (act === 'play') { a.parentElement.classList.add('is-playing'); a.remove(); }
+    if (act === 'test-toggle') { testOpen = !testOpen; renderTest(); }
+    if (act === 'test-close') { testOpen = false; renderTest(); }
+    if (act === 'test-start') { S.test[role()] = { started: Date.now() }; save(); renderTest(); }
+    if (act === 'test-reset') { S.test[role()] = {}; save(); renderTest(); }
+    if (act === 'test-copy') {
+      var t = S.test[role()];
+      var txt = 'ITMO Connect · ' + (isT() ? 'преподаватель' : 'студент') + '\n' + TASKS[role()].map(function (x, i) { return (i + 1) + '. ' + x.text + ' — ' + (t[x.id] != null ? 'выполнено за ' + fmtSec(t[x.id]) : 'не выполнено'); }).join('\n');
+      try { navigator.clipboard.writeText(txt).then(function () { toast('Результаты скопированы'); }); } catch (err) { prompt('Скопируйте результаты', txt); }
+    }
+  });
+  function closeMenu() { var m = document.getElementById('usermenu'); m.hidden = true; document.querySelector('[data-act=menu]').setAttribute('aria-expanded', 'false'); }
+  function closeDrawer() { document.body.classList.remove('drawer-open'); }
+  document.addEventListener('click', function (e) { if (!e.target.closest('.user')) closeMenu(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeMenu(); closeDrawer(); }
+    var ta = e.target;
+    if (e.key === 'Enter' && !e.shiftKey && ta.tagName === 'TEXTAREA' && ta.closest('.composer')) { e.preventDefault(); ta.form.requestSubmit(); }
+  });
+  /* Авто-рост поля ввода сообщения */
+  document.addEventListener('input', function (e) { if (e.target.closest && e.target.closest('.composer')) { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight + 2, 160) + 'px'; } });
+
+  window.addEventListener('hashchange', render);
+  render(); renderTest();
+})();
