@@ -175,7 +175,6 @@
       else if (r[0] === 'archive') html = r[1] && chatById(r[1]) ? pageChat(chatById(r[1]), r.slice(2), p.q) : pageArchive();
       else html = pageNotFound();
     } catch (e) { console.error(e); html = pageNotFound(); }
-    if (S.preview && !isT()) html = '<div class="preview-bar">' + ico('eye', 'ico-sm') + '<span>Вы смотрите прототип глазами студента — Никиты Лежнева.</span><button class="btn btn-sm btn-primary" data-act="back-teacher">Вернуться к преподавателю</button></div>' + html;
     view.innerHTML = html;
     window.scrollTo(0, 0);
     var h1 = view.querySelector('h1');
@@ -238,7 +237,6 @@
       '<nav class="crumbs t-sm" aria-label="Навигационная цепочка"><a href="' + (c.readonly ? '#/archive' : '#/chats') + '">' + (c.readonly ? 'Архив' : 'Учебные чаты') + '</a>' + ico('right', 'ico-sm') + '<span>' + esc(c.subject) + '</span></nav>' +
       '<div class="chat-head-row"><div style="min-width:0"><h1 class="h2">' + esc(chatTitle(c)) + '</h1>' +
       '<p class="t-2" style="margin-top:2px">' + (c.kind === 'lecture' ? '<span class="badge badge-purple">Лекции</span> ' : '<span class="badge badge-blue">Практика</span> ') + (c.readonly ? 'Весна 2026' : 'Осень 2026') + ' · ' + esc(c.teacher.name) + ' · ' + plural(c.members, 'участник', 'участника', 'участников') + '</p></div>' +
-      (isT() && !c.readonly && S.worlds.student.chats[c.id] ? '<button class="btn btn-outline btn-sm" data-act="as-student" data-href="' + chatBase(c) + '">' + ico('eye', 'ico-sm') + 'Как видит студент</button>' : '') +
       (c.readonly ? '' : '<form class="searchbar chat-search" data-form="chat-search" data-chat="' + c.id + '" role="search"><div class="input-wrap">' + ico('search') + '<input class="input" name="q" placeholder="Поиск по сообщениям и материалам" aria-label="Поиск по чату"></div><button class="btn btn-primary">Найти</button></form>') +
       '</div>' +
       (c.readonly ? '<div class="alert alert-info" style="margin-top:16px">' + ico('lock') + '<div>Чат прошлого семестра доступен только для чтения: объявления, обсуждения, сообщения чата и материалы можно читать и скачивать.</div></div>' : nextClassLine(c)) +
@@ -251,8 +249,8 @@
   function nextClassLine(c) {
     var n = nextClass(c);
     if (!n) return '';
-    var x = n.item, label = x.kind === 'consult' ? x.title : x.kind === 'moved' ? 'Практика перенесена' : (c.kind === 'lecture' ? 'Лекция' : 'Практика');
-    return '<a class="next-class" href="#/calendar?from=' + isoDay(n.date) + '">' + ico('calendar', 'ico-sm') + '<span>Ближайшее занятие: <b>' + fmtDate(n.date) + ', ' + x.time + (x.end ? '–' + x.end : '') + '</b> · ауд. <b>' + esc(x.room) + '</b> · ' + esc(label) + '</span>' + (x.kind === 'moved' ? '<span class="badge badge-orange">Перенос: вместо ' + esc(x.from) + '</span>' : '') + '</a>';
+    var x = n.item, label = x.kind === 'consult' ? x.title : (c.kind === 'lecture' ? 'Лекция перенесена' : 'Практика перенесена');
+    return '<a class="next-class" href="#/calendar?from=' + isoDay(n.date) + '">' + ico('calendar', 'ico-sm') + '<span>' + (x.kind === 'consult' ? 'Консультация' : 'Перенос') + ': <b>' + fmtDate(n.date) + ', ' + x.time + (x.end ? '–' + x.end : '') + '</b> · ауд. <b>' + esc(x.room) + '</b>' + (x.kind === 'consult' ? ' · ' + esc(label) : '') + '</span>' + (x.kind === 'moved' ? '<span class="badge badge-orange">вместо ' + esc(x.from) + '</span>' : '') + '</a>';
   }
   function pageChat(c, r, q) {
     var tab = r[0] || 'announcements';
@@ -323,7 +321,7 @@
       '<div class="field"><label class="field-label" for="ev-d">Дата</label><input class="input" type="date" id="ev-d" name="evdate" min="2026-11-08" max="2026-12-27" value="' + esc(d.evdate || '') + '"></div>' +
       '<div class="field ev-time"><label class="field-label" for="ev-t">Время</label><input class="input" type="time" id="ev-t" name="evtime" value="' + esc(d.evtime || '') + '"></div>' +
       '<div class="field ev-room"><label class="field-label" for="ev-r">Аудитория</label><input class="input" id="ev-r" name="evroom" placeholder="' + esc(c.room || '') + '" value="' + esc(d.evroom || '') + '"></div>' +
-      '</div><span class="field-hint">Событие появится в календаре и в шапке предмета у всех участников. Для переноса регулярное занятие в этот день заменится новым временем.</span></div></fieldset>' +
+      '</div><span class="field-hint">Событие появится в календаре и в шапке предмета у всех участников.</span></div></fieldset>' +
       '<div class="form-actions"><button class="btn btn-primary">Проверить и опубликовать</button><a class="btn btn-ghost" href="#/c/' + c.id + '/announcements">Отмена</a></div></form>';
   }
 
@@ -527,7 +525,7 @@
       '<span class="mat-body"><span class="mat-name">' + esc(d.title) + '</span><span class="t-sm t-3">' + esc(c.subject) + ' · ' + esc(c.streamLabel) + ' · до ' + d.time + '</span>' +
       '<span class="topic-meta">' + (left <= 3 ? '<span class="badge badge-pink">' + (left === 0 ? 'Сегодня' : 'Через ' + plural(left, 'день', 'дня', 'дней')) + '</span>' : '<span class="badge badge-gray">Через ' + plural(left, 'день', 'дня', 'дней') + '</span>') + (d.changed ? '<span class="badge badge-orange">' + ico('refresh', 'ico-sm') + 'Срок изменён</span>' : '') + '</span></span>' + ico('right') + '</a>';
   }
-  /* Расписание: регулярные занятия из чатов + разовые события + сроки сдачи */
+  /* Календарь: разовые события (консультации, переносы, отмены) + сроки сдачи. Регулярное расписание — в my.itmo */
   var GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   var NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
   var DOW = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
@@ -540,29 +538,23 @@
   function dayItems(date, chatId) {
     var w = W(), m = date.getMonth(), day = date.getDate(), out = [];
     var evs = (w.events || []).filter(function (e) { return e.m === m && e.day === day && chatById(e.chat); });
-    if (date >= SEM_START && date <= SEM_END) w.order.concat(w.lectures).forEach(function (id) {
-      var c = w.chats[id], s = c.schedule;
-      if (!s || s.dow !== date.getDay()) return;
-      if (evs.some(function (e) { return e.chat === id && (e.kind === 'moved' || e.kind === 'cancel'); })) return;
-      out.push({ kind: 'class', time: s.time, end: s.end, title: s.title, chat: id, room: c.room, href: '#/c/' + id });
-    });
     evs.forEach(function (e) { out.push({ kind: e.kind, time: e.time, end: e.end, title: e.title, chat: e.chat, room: e.room, from: e.from, href: '#/c/' + e.chat + '/announcements/' + e.ann }); });
     if (m === 10) w.deadlines.filter(function (d) { return d.day === day; }).forEach(function (d) { out.push({ kind: 'deadline', time: d.time, title: d.title, chat: d.chat, changed: d.changed, href: '#/calendar/' + d.id }); });
     if (chatId) out = out.filter(function (x) { return x.chat === chatId; });
     return out.sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
   }
-  /* Ближайшее занятие чата — для шапки предмета */
+  /* Ближайший перенос или консультация чата — для шапки предмета */
   function nextClass(c) {
     for (var i = 0; i < 21; i++) {
-      var d = addDays(TODAY, i), it = dayItems(d, c.id).filter(function (x) { return x.kind === 'class' || x.kind === 'moved' || x.kind === 'consult'; })[0];
+      var d = addDays(TODAY, i), it = dayItems(d, c.id).filter(function (x) { return x.kind === 'moved' || x.kind === 'consult'; })[0];
       if (it) return { date: d, item: it };
     }
     return null;
   }
   /* Событие календаря, связанное с объявлением */
   function eventForAnn(c, a) { return (W().events || []).find(function (e) { return e.chat === c.id && e.ann === a.id && e.kind !== 'cancel'; }); }
-  var FILTERS = [['all', 'Всё'], ['class', 'Занятия'], ['event', 'Консультации и переносы'], ['deadline', 'Сроки сдачи']];
-  function passFilter(x, t) { return t === 'all' || (t === 'class' ? x.kind === 'class' : t === 'deadline' ? x.kind === 'deadline' : x.kind !== 'class' && x.kind !== 'deadline'); }
+  var FILTERS = [['all', 'Всё'], ['event', 'Консультации и переносы'], ['deadline', 'Сроки сдачи']];
+  function passFilter(x, t) { return t === 'all' || (t === 'deadline' ? x.kind === 'deadline' : x.kind !== 'deadline'); }
   function calUrl(q, patch) {
     var o = Object.assign({}, q, patch), parts = [];
     Object.keys(o).forEach(function (k) { if (o[k] != null && o[k] !== '' && !(k === 't' && o[k] === 'all')) parts.push(k + '=' + encodeURIComponent(o[k])); });
@@ -583,7 +575,7 @@
     setTitle('Календарь');
     var mode = q.v === 'month' ? 'month' : 'list', t = q.t || 'all';
     var seg = '<div class="segmented" role="group" aria-label="Вид"><a href="' + calUrl({ t: q.t }, {}) + '" role="button" aria-pressed="' + (mode === 'list') + '">Неделя</a><a href="' + calUrl({ t: q.t }, { v: 'month' }) + '" role="button" aria-pressed="' + (mode === 'month') + '">Месяц</a></div>';
-    var out = '<div class="page"><div class="page-head"><div><h1 class="h1">Календарь</h1><p class="t-2" style="margin-top:4px">Занятия, консультации, переносы и сроки сдачи по всем вашим дисциплинам</p></div>' + seg + '</div>' +
+    var out = '<div class="page"><div class="page-head"><div><h1 class="h1">Календарь</h1><p class="t-2" style="margin-top:4px">Консультации, переносы, отмены и сроки сдачи по всем дисциплинам. Регулярное расписание пар — в my.itmo</p></div>' + seg + '</div>' +
       '<div class="chips" style="margin-top:16px">' + FILTERS.map(function (f) { return '<a class="chip" aria-pressed="' + (t === f[0]) + '" href="' + calUrl(q, { t: f[0] }) + '">' + f[1] + '</a>'; }).join('') + '</div>';
     if (mode === 'list') {
       var start = fromIso(q.from), prev = addDays(start, -7), next = addDays(start, 7), end = addDays(start, 6);
@@ -595,7 +587,7 @@
         var d = addDays(start, i), items = dayItems(d).filter(function (x) { return passFilter(x, t); });
         var today = isoDay(d) === isoDay(TODAY);
         out += '<h2 class="h4 block-h day-h">' + (today ? '<span class="badge badge-blue">Сегодня</span> ' : '') + fmtDate(d).replace(/^./, function (x) { return x.toUpperCase(); }) + '</h2>' +
-          (items.length ? '<div class="stack">' + items.map(agendaRow).join('') + '</div>' : '<p class="t-3 t-sm">' + (t === 'all' ? 'Занятий и сроков нет' : 'Ничего нет') + '</p>');
+          (items.length ? '<div class="stack">' + items.map(agendaRow).join('') + '</div>' : '<p class="t-3 t-sm">' + (t === 'all' ? 'Событий и сроков нет' : 'Ничего нет') + '</p>');
       }
     } else {
       var mm = q.m != null && q.m !== '' ? Math.min(11, Math.max(8, +q.m)) : 10;
@@ -609,19 +601,18 @@
       for (var j = 0; j < first; j++) cells += '<div class="cal-cell is-out"></div>';
       for (var day = 1; day <= days; day++) {
         var date = new Date(2026, mm, day), all = dayItems(date).filter(function (x) { return passFilter(x, t); });
-        var cls = t === 'class' ? [] : all.filter(function (x) { return x.kind === 'class'; });
-        var shown = t === 'class' ? all : all.filter(function (x) { return x.kind !== 'class'; });
+        var shown = all;
         cells += '<div class="cal-cell' + (isoDay(date) === isoDay(TODAY) ? ' is-today' : '') + '"><a class="cal-num" href="' + calUrl({ t: q.t }, { from: isoDay(date) }) + '" aria-label="' + fmtDate(date) + '">' + day + '</a>' +
           shown.map(function (x) {
             var c = chatById(x.chat), urgent = x.kind === 'deadline' && mm === 10 && day - 8 <= 3 && day >= 8;
             var tip = x.time + ' · ' + (x.kind === 'class' ? c.subject + ' (' + x.title.toLowerCase() + ')' : x.title + ' · ' + c.subject) + (x.room ? ' · ауд. ' + x.room : '');
             return '<a class="cal-ev is-' + x.kind + (urgent ? ' is-urgent' : '') + '" href="' + x.href + '" title="' + esc(tip) + '">' + (x.kind === 'deadline' ? '' : x.time + ' ') + esc(x.kind === 'class' ? c.subject : x.title) + '</a>';
           }).join('') +
-          (cls.length ? '<a class="cal-more" href="' + calUrl({ t: q.t }, { from: isoDay(date) }) + '" title="' + esc(cls.map(function (x) { return x.time + ' ' + chatById(x.chat).subject + ', ауд. ' + x.room; }).join('\n')) + '">' + plural(cls.length, 'занятие', 'занятия', 'занятий') + '</a>' : '') + '</div>';
+          '</div>';
       }
       for (var k = (first + days) % 7; k && k < 7; k++) cells += '<div class="cal-cell is-out"></div>';
       out += '<div class="cal card">' + cells + '</div>' +
-        '<p class="cal-legend t-sm t-3"><span><i class="lg lg-consult"></i>Консультация</span><span><i class="lg lg-moved"></i>Перенос</span><span><i class="lg lg-deadline"></i>Срок сдачи</span><span><i class="lg lg-class"></i>Занятия — нажмите на день, чтобы увидеть расписание</span></p>';
+        '<p class="cal-legend t-sm t-3"><span><i class="lg lg-consult"></i>Консультация</span><span><i class="lg lg-moved"></i>Перенос</span><span><i class="lg lg-deadline"></i>Срок сдачи</span></p>';
     }
     return out + '</div>';
   }
@@ -832,10 +823,7 @@
     if (tr && isT() && tr.dataset.track === 'deadline') { /* учтётся на странице дедлайна */ }
     if (!a) return;
     var act = a.dataset.act;
-    if (act === 'as-student') { S.role = 'student'; S.preview = true; save(); go(a.dataset.href); return; }
-    if (act === 'back-teacher') { S.role = 'teacher'; S.preview = false; save(); render(); return; }
     if (act === 'role') {
-      S.preview = false;
       S.role = isT() ? 'student' : 'teacher'; save();
       closeMenu(); go('#/chats'); render();
       toast('Вы вошли как ' + (isT() ? 'преподаватель — Андрей Балканский' : 'студент — Никита Лежнев'));
